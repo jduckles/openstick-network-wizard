@@ -1,9 +1,11 @@
 # Build the release archives and attach them to a GitHub release when a
-# version tag (v1.2.3) is pushed.
+# version tag (v1.2.3) is pushed, or when run by hand from the Actions tab
+# (re-attaches the files to an existing release).
 name: release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -19,5 +21,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/openstick-network-wizard.zip dist/openstick-network-wizard.tar.gz dist/SHA256SUMS \
-            --title "OpenStick Network Wizard $GITHUB_REF_NAME" --generate-notes
+          set -e
+          F="dist/openstick-network-wizard.tar.gz dist/openstick-network-wizard.zip dist/SHA256SUMS"
+          # The release may already exist (e.g. created by hand in the GitHub UI): then just attach the files.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $F --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" $F --title "OpenStick Network Wizard $GITHUB_REF_NAME" --generate-notes
+          fi

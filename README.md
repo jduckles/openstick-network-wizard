@@ -6,25 +6,29 @@ Static HTML + one POSIX-shell CGI on `busybox httpd`, about 60 KB in total. It r
 
 ## Install
 
-### From a release (smallest: about 45 KB download, about 110 KB unpacked)
+### From a release (smallest: about 40 KB download, about 110 KB unpacked)
 
-On the stick (`ssh user@192.168.5.1`, password `1`), once it has internet:
-
-```sh
-curl -fLO https://github.com/jduckles/openstick-network-wizard/releases/latest/download/openstick-network-wizard.zip
-unzip -q openstick-network-wizard.zip      # or: busybox unzip / python3 -m zipfile -e … .
-sudo sh openstick-network-wizard/install.sh
-rm -rf openstick-network-wizard openstick-network-wizard.zip   # the installer copied what it needs
-```
-
-No `unzip` on the image? The same files come as a `.tar.gz`, and tar is always there:
+On the stick (`ssh user@192.168.5.1`, password `1`), once it has internet. This needs only `curl` and `tar`, which the stock image has:
 
 ```sh
 curl -fL https://github.com/jduckles/openstick-network-wizard/releases/latest/download/openstick-network-wizard.tar.gz | tar xz
-sudo sh openstick-network-wizard/install.sh && rm -rf openstick-network-wizard
+sudo sh openstick-network-wizard/install.sh
+rm -rf openstick-network-wizard        # the installer copied what it needs
 ```
 
-Each release has a `SHA256SUMS` file to verify downloads. The archives are reproducible, so `scripts/package.sh vX.Y.Z` on a checkout of the tag gives the same hashes.
+To verify the download first:
+
+```sh
+curl -fLO https://github.com/jduckles/openstick-network-wizard/releases/latest/download/openstick-network-wizard.tar.gz
+curl -fLO https://github.com/jduckles/openstick-network-wizard/releases/latest/download/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+tar xzf openstick-network-wizard.tar.gz && sudo sh openstick-network-wizard/install.sh
+rm -rf openstick-network-wizard openstick-network-wizard.tar.gz SHA256SUMS
+```
+
+A `.zip` of the same files is also attached to each release (`openstick-network-wizard.zip`), for computers where that's handier. On the stick, `unzip` usually isn't installed. Use the `.tar.gz` there, or `busybox unzip` once the wizard (which installs busybox) is on.
+
+The archives are reproducible: `scripts/package.sh vX.Y.Z` on a checkout of the tag gives the same `SHA256SUMS`. Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
 
 ### From git (to follow development)
 

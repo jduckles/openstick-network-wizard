@@ -48,19 +48,18 @@ ping -c 2 github.com
 
 ### 1b. Install the wizard
 
-Smallest footprint: download a release, about 45 KB. The README has the `.tar.gz` variant for images without `unzip`.
+Smallest footprint: download a release, about 40 KB. It needs only `curl` and `tar`, no `git` or `unzip`:
 
 ```sh
-curl -fLO https://github.com/jduckles/openstick-network-wizard/releases/latest/download/openstick-network-wizard.zip
-unzip -q openstick-network-wizard.zip
+curl -fL https://github.com/jduckles/openstick-network-wizard/releases/latest/download/openstick-network-wizard.tar.gz | tar xz
 sudo sh openstick-network-wizard/install.sh
-rm -rf openstick-network-wizard openstick-network-wizard.zip
+rm -rf openstick-network-wizard
 ```
 
 Or clone the repository to follow development:
 
 ```sh
-sudo apt-get install -y git           # if git isn't on the image yet
+sudo apt-get install -y git           # if git isn't on the image yet (the release above avoids this)
 git clone https://github.com/jduckles/openstick-network-wizard
 cd openstick-network-wizard
 sudo ./install.sh                     # asks for a web UI password
