@@ -23,7 +23,9 @@ echo "host: $(hostname)   uptime: $(uptime -p 2>/dev/null || cut -d' ' -f1 /proc
 echo "user: $(id -un) (uid $(id -u))"; [ "$(id -u)" = 0 ] && pass "running as root" || fail "not root: nmcli changes will fail"
 free -m 2>/dev/null | sed -n 1,2p; df -h / 2>/dev/null | tail -n1
 for t in nmcli mmcli busybox tailscale iptables nft curl; do
-  if has $t; then echo "$t: $($t --version 2>/dev/null | head -n1 || echo present)"; else echo "$t: missing"; fi
+  if ! has $t; then echo "$t: missing"; continue; fi
+  v=$($t --version 2>/dev/null | head -n1); [ -n "$v" ] || v=$($t 2>&1 | head -n1)
+  echo "$t: ${v:-present}"
 done
 has nmcli && pass "nmcli present" || fail "nmcli missing (NetworkManager not installed?)"
 has busybox && { busybox httpd --help >/dev/null 2>&1 && pass "busybox httpd applet present" || fail "busybox has no httpd applet"; } || fail "busybox missing (apt-get install busybox)"
@@ -94,7 +96,7 @@ if [ -n "$gsm" ]; then
   [ "$st" = connected ] && pass "modem $gsm connected" || warn "modem $gsm is '$st'"
   echo "ip-iface: $(nmcli -e no -g GENERAL.IP-IFACE device show "$gsm" 2>/dev/null)"
 else warn "no gsm device in NetworkManager"; fi
-has mmcli && mmcli -m any 2>&1 | grep -Ei ' (manufacturer|model|revision|state|power state|access tech|signal quality|operator name|registration|apn|ip type)[^:]*: ' | grep -vi 'imei\|equipment id' | sed 's/^ *|* */  /'
+has mmcli && mmcli -m any 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -Ei ' (manufacturer|model|revision|state|power state|access tech|signal quality|operator name|registration|apn|ip type)[^:]*: ' | grep -vi 'imei\|equipment id' | sed 's/^ *|* */  /'
 
 h "routing & internet"
 ip route 2>&1; echo; ip -4 rule 2>&1
@@ -128,6 +130,7 @@ if has tailscale; then
   bs=$(tailscale status --json 2>/dev/null | sed -n 's/.*"BackendState": *"\([^"]*\)".*/\1/p' | head -n1)
   [ "$bs" = Running ] && pass "tailscale running" || warn "tailscale state: ${bs:-unknown}"
   tailscale status --peers=false 2>&1 | head -n4 | sed 's/^/  /'
+  tailscale status 2>&1 | grep -q connmark && warn "kernel lacks the connmark netfilter module: Tailscale exit-node/subnet features may misbehave"
   ex=$(tailscale status --json 2>/dev/null | tr -d '\n' | grep -o '"ExitNodeStatus": *{[^}]*}' | head -c 200); echo "exit node: ${ex:-none}"
   tailscale netcheck 2>/dev/null | grep -E 'UDP|IPv4|Nearest DERP' | sed 's/^/  /'
 else warn "tailscale not installed"; fi

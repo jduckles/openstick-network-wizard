@@ -17,7 +17,7 @@ die() { hdr; echo "ERR $*"; exit 0; }
 
 # Only answer clients reached through a local interface (USB, Wi-Fi,
 # tailscale0...), never through the LTE uplink itself.
-ra=${REMOTE_ADDR#::ffff:}
+ra=$REMOTE_ADDR; ra=${ra#\[}; ra=${ra%\]}; ra=${ra#::ffff:}   # busybox may send "[::ffff:1.2.3.4]"
 dev=$(ip route get "$ra" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
 case $dev in ""|wwan*|rmnet*|ppp*|qmimux*) die "refused: not a local interface";; esac
 
@@ -105,7 +105,7 @@ wifi_profile() { # $1 = ap|client
     connection.autoconnect "$ac" connection.autoconnect-priority "$prio" 802-11-wireless.ssid "$ssid"
   if [ "$name" = onw-ap ]; then
     ch=$(f ch); ip=$(f ip); [ -n "$ip" ] || ip=192.168.4.1/24
-    is "$ch" '[1-9]|1[0-3]' || die "channel must be 1-13"
+    is "$ch" '[0-9]|1[0-3]' || die "channel must be 0 (auto) or 1-13"
     is "$ip" "$CIDR" || die "bad hotspot address (use e.g. 192.168.4.1/24)"
     set -- "$@" 802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel "$ch" \
       ipv4.method shared ipv4.addresses "$ip" ipv6.method ignore
@@ -200,7 +200,7 @@ status() {
   echo; echo "## Routes"; ip route 2>&1
   if command -v mmcli >/dev/null; then
     echo; echo "## Modem"
-    mmcli -m any 2>&1 | grep -Ei ' (model|state|power state|access tech|signal quality|operator name|registration): ' | sed 's/^ *|* *//'
+    mmcli -m any 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -Ei ' (model|state|power state|access tech|signal quality|operator name|registration): ' | sed 's/^ *|* *//'
   fi
 }
 

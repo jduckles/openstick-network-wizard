@@ -226,7 +226,7 @@ async function overview(){
   $('#o-lte').innerHTML=lt?`${bars(O.lte_signal)} ${esc(O.lte_signal||0)}%`:'No modem';
   $('#o-lte2').textContent=[O.lte_tech&&O.lte_tech.toUpperCase(),O.lte_operator,lt].filter(Boolean).join(' · ');
   $('#l-sig').innerHTML=$('#o-lte').innerHTML;$('#l-sig2').textContent=$('#o-lte2').textContent+(O.lte_reg?' · '+O.lte_reg:'');
-  $('#l-data').textContent=O.lte_rx?`↓ ${bytes(O.lte_rx)}  ↑ ${bytes(O.lte_tx)}`:'–';$('#l-ip').textContent=O.lte_ip?`${O.lte_if} ${O.lte_ip}`:'';
+  $('#l-data').textContent=+O.lte_rx||+O.lte_tx?`↓ ${bytes(O.lte_rx)}  ↑ ${bytes(O.lte_tx)}`:'not reported by modem driver';$('#l-ip').textContent=O.lte_ip?`${O.lte_if} ${O.lte_ip}`:'';
   const cl=(O.clients||[]).map(c=>{const [i,ip,mac,st,...n]=c.split(' ');return{i,ip,mac,st,name:n.join(' ')}});
   const wc=cl.filter(c=>/^wlan/.test(c.i)).length;
   $('#o-wifi').textContent=wm;$('#o-wifi2').textContent=O.wifi_ssid?`${O.wifi_ssid}`+(O.wifi_mode=='hotspot'?` · ${wc} device${wc==1?'':'s'}`:'')+(O.wifi_ip?` · ${O.wifi_ip}`:''):'';
@@ -305,6 +305,7 @@ async function watch(hint,safe){
 $$('form').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();apply(f)}));
 
 // ---- Wi-Fi helpers ----
+F('wifi_ap').elements.ch.add(new Option('Auto',0));
 for(let c=1;c<=13;c++)F('wifi_ap').elements.ch.add(new Option(c+([1,6,11].includes(c)?'':' (overlaps)'),c,c==6,c==6));
 $$('.eye').forEach(b=>b.onclick=()=>{const i=b.previousElementSibling;i.type=i.type=='password'?'text':'password';b.textContent=i.type=='password'?'Show':'Hide'});
 $('#gen').onclick=()=>{const a='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=crypto.getRandomValues(new Uint8Array(12)),i=F('wifi_ap').elements.psk;

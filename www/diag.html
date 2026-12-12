@@ -31,7 +31,7 @@ function redact(s){if(!document.getElementById('red').checked)return s;
 function show(){out.textContent=redact(raw);
   const f=(raw.match(/^\[FAIL\]/gm)||[]).length,w=(raw.match(/^\[WARN\]/gm)||[]).length,p=(raw.match(/^\[PASS\]/gm)||[]).length;
   sum.innerHTML=`<span class="p">${p} pass</span> · <span class="w">${w} warn</span> · <span class="f">${f} fail</span>`
-    +[...raw.matchAll(/^\[(FAIL|WARN)\] (.*)$/gm)].slice(0,12).map(m=>`<div class="${m[1]=='FAIL'?'f':'w'}">${m[1]}: ${m[2].replace(/[<&]/g,c=>c=='<'?'&lt;':'&amp;')}</div>`).join('')}
+    +[...new Map([...raw.matchAll(/^\[(FAIL|WARN)\] (.*)$/gm)].map(m=>[m[0],m])).values()].slice(0,12).map(m=>`<div class="${m[1]=='FAIL'?'f':'w'}">${m[1]}: ${m[2].replace(/[<&]/g,c=>c=='<'?'&lt;':'&amp;')}</div>`).join('')}
 async function run(){
   const b=document.getElementById('run');b.disabled=true;sum.textContent='Running…';out.textContent='Running checks (connectivity test can take ~20 s)…';
   let L=['== browser','url: '+location.href,'time: '+new Date().toString(),'agent: '+navigator.userAgent,'online: '+navigator.onLine,'',

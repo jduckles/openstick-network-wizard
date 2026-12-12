@@ -3,7 +3,7 @@
 # Diagnostics CGI. Deliberately separate from ./api so it still works if api is broken.
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 printf 'Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r\n'
-ra=${REMOTE_ADDR#::ffff:}
+ra=$REMOTE_ADDR; ra=${ra#\[}; ra=${ra%\]}; ra=${ra#::ffff:}   # busybox may send "[::ffff:1.2.3.4]"
 dev=$(ip route get "$ra" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
 case $dev in wwan*|rmnet*|ppp*|qmimux*) echo "refused: not a local interface"; exit 0;; esac
 echo "requested by $ra via ${dev:-?} · server: ${SERVER_SOFTWARE:-?} · cgi user: $(id -un)"
