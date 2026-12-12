@@ -3,12 +3,18 @@
 # Install the OpenStick Network Wizard. Run on the stick as root:
 #   sudo ./install.sh              (asks for a web UI password)
 #   sudo PORT=8080 ONW_PASS=secret ./install.sh
+#   sudo ./install.sh passwd       (change the web UI password)
+# Re-running keeps the existing password and port unless you pass new ones.
 #   sudo ./install.sh uninstall
 #   sudo ./install.sh tailscale    (install Tailscale and log the stick in)
 #   sudo ./install.sh adopt        (take over the image's existing hotspot/LTE profiles)
 #   sudo ./install.sh doctor       (print a diagnostic report to paste into an issue)
 set -e
-PREFIX=/opt/openstick-network-wizard PORT=${PORT:-80} ONW_USER=${ONW_USER:-admin}
+PREFIX=/opt/openstick-network-wizard ONW_USER=${ONW_USER:-admin}
+UNIT=/etc/systemd/system/openstick-network-wizard.service
+# keep the port from a previous install unless PORT is given
+[ -n "$PORT" ] || PORT=$(sed -n 's/.* -p \([0-9]*\) .*/\1/p' "$UNIT" 2>/dev/null)
+PORT=${PORT:-80}
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "run as root: sudo $0"; exit 1; }
 
@@ -66,13 +72,22 @@ install -m 755 www/cgi-bin/api www/cgi-bin/diag "$PREFIX/www/cgi-bin/"
 install -m 755 sbin/onw-wifi sbin/onw-apply sbin/onw-doctor /usr/local/sbin/
 [ "${ONW_ADOPT:-1}" = 1 ] && adopt
 
-if [ -z "$ONW_PASS" ]; then
-  printf 'Web UI password for user "%s": ' "$ONW_USER"; stty -echo; read -r ONW_PASS; stty echo; echo
+set_password() {
+  if [ -z "$ONW_PASS" ]; then
+    printf 'Web UI password for user "%s": ' "$ONW_USER"; stty -echo; read -r ONW_PASS; stty echo; echo
+  fi
+  [ -n "$ONW_PASS" ] || { echo "a password is required"; exit 1; }
+  HASH=$("$BB" httpd -m "$ONW_PASS" 2>/dev/null || true)
+  case $HASH in '$'*) ;; *) HASH=$ONW_PASS; echo "note: busybox can't hash passwords; storing it in plain text (root-only file)";; esac
+  umask 077; printf '/:%s:%s\n' "$ONW_USER" "$HASH" > "$PREFIX/httpd.conf"; umask 022
+}
+# Keep an existing login on re-install; set one when there is none, when
+# ONW_PASS is given, or with `install.sh passwd`.
+if [ -s "$PREFIX/httpd.conf" ] && [ -z "$ONW_PASS" ] && [ "$1" != passwd ]; then
+  echo "keeping the existing web UI password (change it with: sudo ./install.sh passwd)"
+else
+  set_password
 fi
-[ -n "$ONW_PASS" ] || { echo "a password is required"; exit 1; }
-HASH=$("$BB" httpd -m "$ONW_PASS" 2>/dev/null || true)
-case $HASH in '$'*) ;; *) HASH=$ONW_PASS; echo "note: busybox can't hash passwords; storing it in plain text (root-only file)";; esac
-umask 077; printf '/:%s:%s\n' "$ONW_USER" "$HASH" > "$PREFIX/httpd.conf"; umask 022
 
 [ -f /etc/onw.conf ] || cat > /etc/onw.conf <<'EOF'
 # OpenStick Network Wizard settings
