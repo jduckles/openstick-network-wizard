@@ -6,17 +6,28 @@ Static HTML + one POSIX-shell CGI on `busybox httpd`, about 60 KB in total. It r
 
 ## Install
 
-### From a release (smallest: about 40 KB download, about 110 KB unpacked)
+### Quick install (about 50 KB download, needs only `curl` and `tar`)
 
-On the stick (`ssh user@192.168.5.1`, password `1`), once it has internet. This needs only `curl` and `tar`, which the stock image has:
+On the stick (`ssh user@192.168.5.1`, password `1`), once it has internet:
 
 ```sh
-curl -fL https://github.com/jduckles/openstick-network-wizard/releases/latest/download/openstick-network-wizard.tar.gz | tar xz
-sudo sh openstick-network-wizard/install.sh
-rm -rf openstick-network-wizard        # the installer copied what it needs
+curl -fL https://github.com/jduckles/openstick-network-wizard/archive/refs/heads/main.tar.gz | tar xz
+sudo sh openstick-network-wizard-main/install.sh
+rm -rf openstick-network-wizard-main        # the installer copied what it needs
 ```
 
-To verify the download first:
+For a fixed version, use its tag. The folder is named after the version without the "v":
+
+```sh
+curl -fL https://github.com/jduckles/openstick-network-wizard/archive/refs/tags/v0.1.0.tar.gz | tar xz
+sudo sh openstick-network-wizard-0.1.0/install.sh && rm -rf openstick-network-wizard-0.1.0
+```
+
+These are GitHub's automatic source archives, so they always exist for every branch and tag. No `git` or `unzip` is needed.
+
+### Release archives (smallest, with checksums)
+
+Releases on the [releases page](https://github.com/jduckles/openstick-network-wizard/releases) can also carry a trimmed archive with only the installed files (about 40 KB), plus `SHA256SUMS`:
 
 ```sh
 curl -fLO https://github.com/jduckles/openstick-network-wizard/releases/latest/download/openstick-network-wizard.tar.gz
@@ -26,9 +37,7 @@ tar xzf openstick-network-wizard.tar.gz && sudo sh openstick-network-wizard/inst
 rm -rf openstick-network-wizard openstick-network-wizard.tar.gz SHA256SUMS
 ```
 
-A `.zip` of the same files is also attached to each release (`openstick-network-wizard.zip`), for computers where that's handier. On the stick, `unzip` usually isn't installed. Use the `.tar.gz` there, or `busybox unzip` once the wizard (which installs busybox) is on.
-
-The archives are reproducible: `scripts/package.sh vX.Y.Z` on a checkout of the tag gives the same `SHA256SUMS`. Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
+`.github/workflows/release.yml` builds and attaches these when a `v*` tag is pushed, or when run by hand from the Actions tab. They're reproducible: `scripts/package.sh vX.Y.Z` on a checkout of the tag gives the same `SHA256SUMS`. A `.zip` is attached too, for computers. On the stick, `unzip` usually isn't installed, so use the `.tar.gz`.
 
 ### From git (to follow development)
 
