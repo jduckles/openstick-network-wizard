@@ -191,7 +191,7 @@ dialog::backdrop{background:#0006}#qrsvg{background:#fff;padding:12px;border-rad
 <div class="tab" id="t-system">
  <section><h2>Status <span class="sp"></span><button class="ghost" id="refresh">Refresh</button></h2><pre id="status">…</pre></section>
  <section><h2>Last change</h2><pre id="lastlog">none</pre></section>
- <section><h2>Device</h2><p class="sub" id="sysinfo"></p><div class="acts"><button class="ghost" id="reboot">Reboot stick</button></div></section>
+ <section><h2>Device</h2><p class="sub" id="sysinfo"></p><div class="acts"><a href="diag.html"><button class="ghost" type="button">Diagnostics</button></a><button class="ghost" id="reboot">Reboot stick</button></div></section>
 </div>
 
 <dialog id="qrdlg"><div id="qrsvg"></div><p><b id="qrssid"></b><br><span class="sub" id="qrpw"></span></p>
@@ -405,7 +405,7 @@ $('#reboot').onclick=()=>{if(!confirm('Reboot the stick? It takes about a minute
 
 // ---- start ----
 (async()=>{
-  try{token=(await get({a:'token'})).trim()}catch(e){B('err','Cannot reach the configurator API.');return}
+  try{token=(await get({a:'token'})).trim()}catch(e){B('err','Cannot reach the wizard API. <a href="diag.html">Open diagnostics</a>');return}
   tab();await overview();await load();ts();
   const l=await get({a:'log'}).catch(()=>'');           // arrived mid-change (e.g. at a new address)?
   if(l&&/__\w+__/.test(l)&&!/__DONE__/.test(l))watch('',/__CONFIRM__/.test(l));

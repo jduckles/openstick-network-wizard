@@ -25,7 +25,7 @@ The installer **adopts your image's existing profiles**: e.g. `hotspot` → `onw
 
 Update: `git pull && sudo ./install.sh`. Remove: `sudo ./install.sh uninstall`.
 
-**Something not working?** Run `sudo ./install.sh doctor` and paste the output into an issue. It checks the service, the API, profiles, routes, DNS, internet, forwarding, and Docker's firewall policy.
+**Something not working?** Open **http://192.168.5.1/diag.html** (or run `sudo onw-doctor`), press **Copy all**, and paste the result into an issue. It checks the service, the API, profiles, routes, DNS, internet, forwarding, and Docker's firewall policy.
 
 ## What you get
 

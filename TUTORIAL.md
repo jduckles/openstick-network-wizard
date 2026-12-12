@@ -16,6 +16,7 @@ browser ──HTTP+basic auth──▶ busybox httpd ──CGI──▶ api (POS
 | `www/cgi-bin/api` | 15 KB | `/opt/openstick-network-wizard/www/cgi-bin/` |
 | `sbin/onw-wifi` | 3 KB | `/usr/local/sbin/` (hotspot ⇄ client switcher) |
 | `sbin/onw-apply` | 2 KB | `/usr/local/sbin/` (runs changes, auto-revert) |
+| `sbin/onw-doctor`, `www/diag.html`, `www/cgi-bin/diag` | 12 KB | diagnostics report and page |
 | `remote/onw-switch` | 2 KB | your laptop (switch over the tailnet without SSH) |
 | `LICENSE` | MIT | |
 | `install.sh` | 2 KB | run once on the stick |
@@ -343,7 +344,7 @@ journalctl -u NetworkManager -f                # live NM log
 - **Lost the Wi-Fi?** USB still works: `ssh user@192.168.5.1`, then `sudo onw-wifi ap`.
 - **Lost USB after an Ethernet change?** Use the hotspot (`192.168.4.1`) or the tailnet, and set Ethernet back to *Shared, 192.168.5.1/24*.
 - **Restore the image's stock profiles:** `nmcli connection show` to find their names, then `nmcli connection modify <name> connection.autoconnect yes`, and delete the `onw-*` profiles you don't want (`nmcli connection delete id onw-ap`).
-- **Nothing works / page empty?** Run `sudo ./install.sh doctor`. It reports the service and port, an API self-test, profiles, devices, routes, DNS, internet reachability, IP forwarding, and Docker's firewall policy.
+- **Nothing works / page empty?** Open **`/diag.html`** (also linked from *System → Diagnostics* and from the "can't reach the API" banner), or run `sudo onw-doctor` over SSH. The page tests every API call from your browser, then runs the stick-side checks through its own small CGI script, so it still works if the main API is broken. Checks are marked PASS/WARN/FAIL with problems listed at the top. **Copy all** / **Download .txt** grab the whole report; MAC addresses and public IPs are masked unless you untick the box. The report It reports the service and port, an API self-test, profiles, devices, routes, DNS, internet reachability, IP forwarding, and Docker's firewall policy.
 - **Forms empty, mode shows "other (hotspot)"?** The image's profiles weren't adopted. Run `sudo ./install.sh adopt`.
 - **Hotspot/USB clients get no internet, but the stick does?** If Docker is installed, it sets the firewall's `FORWARD` policy to `DROP`, which blocks NetworkManager's sharing. Allow the shared interfaces through Docker's `DOCKER-USER` chain (`doctor` prints the exact commands).
 - **Carrier address starts with 100.64–100.127?** That's carrier-grade NAT space, the same range Tailscale uses. It normally coexists fine. If DNS fails only with Tailscale up, check `doctor`'s DNS section and the carrier's nameservers.

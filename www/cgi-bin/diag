@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# Diagnostics CGI. Deliberately separate from ./api so it still works if api is broken.
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+printf 'Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r\n'
+ra=${REMOTE_ADDR#::ffff:}
+dev=$(ip route get "$ra" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+case $dev in wwan*|rmnet*|ppp*|qmimux*) echo "refused: not a local interface"; exit 0;; esac
+echo "requested by $ra via ${dev:-?} · server: ${SERVER_SOFTWARE:-?} · cgi user: $(id -un)"
+if command -v onw-doctor >/dev/null; then onw-doctor 2>&1
+else
+  echo "[FAIL] onw-doctor is not installed: re-run sudo ./install.sh"
+  echo "PATH=$PATH"; ls -l /usr/local/sbin 2>&1; nmcli device 2>&1; ip -br addr 2>&1
+fi

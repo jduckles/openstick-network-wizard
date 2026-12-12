@@ -1,0 +1,143 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# onw-doctor — print a diagnostic report for the OpenStick Network Wizard.
+# Lines starting [PASS]/[WARN]/[FAIL] are checks; a summary is printed last.
+# Run as root: sudo onw-doctor   (also served at /diag.html)
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+PREFIX=${ONW_PREFIX:-/opt/openstick-network-wizard}
+UNIT=/etc/systemd/system/openstick-network-wizard.service
+WIFI_IF=wlan0 ETH_IF=usb0 RUN=/run/onw
+[ -r /etc/onw.conf ] && . /etc/onw.conf
+SUM=$(mktemp); trap 'rm -f "$SUM"' EXIT
+pass() { echo "[PASS] $*"; echo "[PASS] $*" >> "$SUM"; }
+warn() { echo "[WARN] $*"; echo "[WARN] $*" >> "$SUM"; }
+fail() { echo "[FAIL] $*"; echo "[FAIL] $*" >> "$SUM"; }
+h()    { printf '\n== %s\n' "$*"; }
+has()  { command -v "$1" >/dev/null 2>&1; }
+ms()   { date +%s%3N 2>/dev/null || echo $(( $(date +%s) * 1000 )); }
+
+echo "onw-doctor report  $(date -Is 2>/dev/null || date)"
+h "system"
+. /etc/os-release 2>/dev/null; echo "os: ${PRETTY_NAME:-?}   kernel: $(uname -r)   arch: $(uname -m)"
+echo "host: $(hostname)   uptime: $(uptime -p 2>/dev/null || cut -d' ' -f1 /proc/uptime)"
+echo "user: $(id -un) (uid $(id -u))"; [ "$(id -u)" = 0 ] && pass "running as root" || fail "not root: nmcli changes will fail"
+free -m 2>/dev/null | sed -n 1,2p; df -h / 2>/dev/null | tail -n1
+for t in nmcli mmcli busybox tailscale iptables nft curl; do
+  if has $t; then echo "$t: $($t --version 2>/dev/null | head -n1 || echo present)"; else echo "$t: missing"; fi
+done
+has nmcli && pass "nmcli present" || fail "nmcli missing (NetworkManager not installed?)"
+has busybox && { busybox httpd --help >/dev/null 2>&1 && pass "busybox httpd applet present" || fail "busybox has no httpd applet"; } || fail "busybox missing (apt-get install busybox)"
+has mmcli || warn "mmcli missing: LTE details unavailable"
+systemctl is-active -q NetworkManager 2>/dev/null && pass "NetworkManager running" || fail "NetworkManager not running"
+systemctl is-active -q ModemManager 2>/dev/null && pass "ModemManager running" || warn "ModemManager not running"
+
+h "wizard install"
+for f in "$PREFIX/www/index.html" "$PREFIX/www/diag.html" "$PREFIX/www/qr.js" "$PREFIX/www/cgi-bin/api" "$PREFIX/www/cgi-bin/diag" \
+         /usr/local/sbin/onw-wifi /usr/local/sbin/onw-apply /etc/onw.conf "$PREFIX/httpd.conf" "$UNIT"; do
+  if [ -e "$f" ]; then echo "ok  $(ls -l "$f" | awk '{print $1, $5}') $f"; else fail "missing $f"; fi
+done
+for f in "$PREFIX/www/cgi-bin/api" "$PREFIX/www/cgi-bin/diag" /usr/local/sbin/onw-wifi /usr/local/sbin/onw-apply; do
+  [ -e "$f" ] && { [ -x "$f" ] || fail "not executable: $f"; }
+done
+[ -e "$PREFIX/www/cgi-bin/api" ] && { sh -n "$PREFIX/www/cgi-bin/api" && pass "api script parses" || fail "api script has a syntax error"; }
+echo "config:"; grep -v '^#' /etc/onw.conf 2>/dev/null | sed '/^$/d;s/^/  /'
+[ -s "$PREFIX/httpd.conf" ] && pass "web login configured (httpd.conf, contents not shown)" || warn "no httpd.conf: web UI has no password"
+mkdir -p "$RUN" 2>/dev/null && [ -w "$RUN" ] && pass "$RUN writable" || fail "$RUN not writable"
+ip link show "$WIFI_IF" >/dev/null 2>&1 && pass "WIFI_IF=$WIFI_IF exists" || fail "WIFI_IF=$WIFI_IF does not exist (set it in /etc/onw.conf)"
+ip link show "$ETH_IF" >/dev/null 2>&1 && pass "ETH_IF=$ETH_IF exists" || warn "ETH_IF=$ETH_IF does not exist"
+
+h "web server"
+if systemctl is-active -q openstick-network-wizard 2>/dev/null; then pass "service active"; else fail "service not active (systemctl status openstick-network-wizard)"; fi
+systemctl is-enabled -q openstick-network-wizard 2>/dev/null && pass "service enabled at boot" || warn "service not enabled at boot"
+grep -h '^ExecStart' "$UNIT" 2>/dev/null
+PORT=$(sed -n 's/.* -p \([0-9.:]*\).*/\1/p' "$UNIT" 2>/dev/null); PORT=${PORT##*:}; PORT=${PORT:-80}
+ss -ltnp 2>/dev/null | grep -E ":$PORT\b" || warn "nothing listening on port $PORT"
+if has curl; then code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$PORT/"); else code=$(busybox wget -q -S -O /dev/null "http://127.0.0.1:$PORT/" 2>&1 | awk '/HTTP\//{print $2; exit}'); fi
+case $code in 401) pass "http://127.0.0.1:$PORT/ answers and asks for login (401)";; 200) warn "http://127.0.0.1:$PORT/ answers without a login (200)";; *) fail "http://127.0.0.1:$PORT/ returned '${code:-no answer}'";; esac
+journalctl -u openstick-network-wizard -n 6 --no-pager 2>/dev/null | sed 's/^/  /'
+
+h "API self-test (runs the CGI directly)"
+API="$PREFIX/www/cgi-bin/api"
+if [ -x "$API" ]; then
+  for a in token get overview log ts; do
+    t0=$(ms); out=$(cd "${API%/*}" && REQUEST_METHOD=GET REMOTE_ADDR=127.0.0.1 QUERY_STRING="a=$a" ./api 2>&1 | tr -d '\r' | sed '1,/^$/d'); rc=$?; t1=$(ms)
+    first=$(printf '%s\n' "$out" | head -n1 | cut -c1-80)
+    case $first in ERR*) fail "api a=$a: $first";; *) pass "api a=$a ($((t1-t0)) ms, $(printf %s "$out" | wc -c) bytes)";; esac
+  done
+  echo "overview:"; (cd "${API%/*}" && REQUEST_METHOD=GET REMOTE_ADDR=127.0.0.1 QUERY_STRING=a=overview ./api 2>&1) | tr -d '\r' | sed '1,/^$/d;s/^/  /'
+else fail "api not installed/executable"; fi
+
+h "Wi-Fi"
+has onw-wifi && onw-wifi status 2>&1 | sed 's/^/  /'
+conn=$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)
+case $conn in onw-ap|onw-client) pass "$WIFI_IF runs a wizard profile ($conn)";; "") warn "$WIFI_IF has no active connection";; *) warn "$WIFI_IF runs '$conn', not a wizard profile: sudo ./install.sh adopt";; esac
+nmcli -t -f NAME connection show 2>/dev/null | grep -qx onw-ap && pass "hotspot profile onw-ap exists" || warn "no onw-ap profile yet"
+nmcli -t -f NAME connection show 2>/dev/null | grep -qx onw-client && pass "client profile onw-client exists" || warn "no onw-client profile yet (fine if unused)"
+echo "radio: wifi=$(nmcli radio wifi 2>/dev/null) wwan=$(nmcli radio wwan 2>/dev/null)"
+
+h "profiles (no secrets)"
+nmcli -f NAME,TYPE,DEVICE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show 2>&1
+for c in onw-ap onw-client onw-lte onw-eth; do
+  nmcli -t -f NAME connection show 2>/dev/null | grep -qx "$c" || continue
+  echo "-- $c"
+  nmcli -e no -t connection show id "$c" 2>/dev/null | grep -E '^(connection\.(interface-name|autoconnect|autoconnect-priority)|802-11-wireless\.(ssid|mode|band|channel|hidden)|802-11-wireless-security\.key-mgmt|gsm\.(apn|home-only|auto-config)|ipv4\.(method|addresses|gateway|dns|route-metric)|ipv6\.method|GENERAL\.STATE):' | sed 's/^/   /'
+done
+
+h "devices & addresses"
+nmcli device 2>&1
+ip -br addr 2>&1
+
+h "LTE"
+gsm=$(nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2=="gsm"{print $1; exit}')
+if [ -n "$gsm" ]; then
+  st=$(nmcli -t -f DEVICE,STATE device | awk -F: -v d="$gsm" '$1==d{print $2}')
+  [ "$st" = connected ] && pass "modem $gsm connected" || warn "modem $gsm is '$st'"
+  echo "ip-iface: $(nmcli -e no -g GENERAL.IP-IFACE device show "$gsm" 2>/dev/null)"
+else warn "no gsm device in NetworkManager"; fi
+has mmcli && mmcli -m any 2>&1 | grep -Ei ' (manufacturer|model|revision|state|power state|access tech|signal quality|operator name|registration|apn|ip type)[^:]*: ' | grep -vi 'imei\|equipment id' | sed 's/^ *|* */  /'
+
+h "routing & internet"
+ip route 2>&1; echo; ip -4 rule 2>&1
+up=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+[ -n "$up" ] && pass "default route via $up" || fail "no default route"
+ip route get 1.1.1.1 2>&1 | head -n1 | sed 's/^/route to 1.1.1.1: /'
+ping -c1 -W3 1.1.1.1 >/dev/null 2>&1 && pass "ping 1.1.1.1" || fail "ping 1.1.1.1 failed"
+getent hosts github.com >/dev/null 2>&1 && pass "DNS resolves github.com" || fail "DNS lookup failed"
+grep -h '^nameserver' /etc/resolv.conf 2>/dev/null | sed 's/^/  /'
+c=$(nmcli networking connectivity check 2>/dev/null); echo "NM connectivity: ${c:-?}"
+[ "$c" = full ] || [ -z "$c" ] || warn "NetworkManager connectivity is '$c'"
+if ip -4 -o addr 2>/dev/null | awk '$2!="tailscale0"{print $4}' | grep -Eq '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.'; then
+  warn "carrier address is in 100.64.0.0/10 (CGNAT), the same range Tailscale uses"
+fi
+
+h "sharing / forwarding (hotspot & USB clients)"
+[ "$(sysctl -n net.ipv4.ip_forward 2>/dev/null)" = 1 ] && pass "ip_forward=1" || warn "ip_forward=0 (shared mode normally turns this on)"
+pol=$(iptables -S FORWARD 2>/dev/null | head -n1); echo "iptables: ${pol:-n/a}"
+if [ "$pol" = "-P FORWARD DROP" ]; then
+  if ip link show docker0 >/dev/null 2>&1; then
+    fail "Docker set FORWARD policy DROP: hotspot/USB clients likely get no internet"
+    echo "  fix: for i in $WIFI_IF usb0 usb1; do iptables -I DOCKER-USER -i \$i -j ACCEPT;"
+    echo "       iptables -I DOCKER-USER -o \$i -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; done"
+  else warn "FORWARD policy is DROP"; fi
+fi
+for lf in /var/lib/NetworkManager/dnsmasq-*.leases; do [ -r "$lf" ] && echo "leases $(basename "$lf"): $(wc -l < "$lf")"; done
+pgrep -a dnsmasq 2>/dev/null | cut -c1-160
+
+h "Tailscale"
+if has tailscale; then
+  bs=$(tailscale status --json 2>/dev/null | sed -n 's/.*"BackendState": *"\([^"]*\)".*/\1/p' | head -n1)
+  [ "$bs" = Running ] && pass "tailscale running" || warn "tailscale state: ${bs:-unknown}"
+  tailscale status --peers=false 2>&1 | head -n4 | sed 's/^/  /'
+  ex=$(tailscale status --json 2>/dev/null | tr -d '\n' | grep -o '"ExitNodeStatus": *{[^}]*}' | head -c 200); echo "exit node: ${ex:-none}"
+  tailscale netcheck 2>/dev/null | grep -E 'UDP|IPv4|Nearest DERP' | sed 's/^/  /'
+else warn "tailscale not installed"; fi
+
+h "last wizard change"
+cat "$RUN/log" 2>/dev/null | tail -n 25 || echo none
+
+h "NetworkManager log (last 25)"
+journalctl -u NetworkManager -n 25 --no-pager -o short 2>/dev/null | cut -c1-220
+
+h "SUMMARY"
+echo "$(grep -c '^\[PASS\]' "$SUM") pass · $(grep -c '^\[WARN\]' "$SUM") warn · $(grep -c '^\[FAIL\]' "$SUM") fail"
+grep -E '^\[(FAIL|WARN)\]' "$SUM"
