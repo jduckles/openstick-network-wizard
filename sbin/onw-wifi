@@ -46,16 +46,35 @@ ap)
 client)
   exists $CL || die "no client profile ($CL) yet; save one in the configurator first"
   fallback=1; [ "$2" = --no-fallback ] && fallback=0
+  ssid=$(nmcli -e no -g 802-11-wireless.ssid connection show id $CL)
   x radio wifi on
   quiet_others
-  # Client gets the higher priority; with fallback on, NM also starts the
-  # hotspot by itself at boot when the client network is out of range.
+  # Client gets the higher priority. With fallback on, the hotspot keeps
+  # autoconnect at priority 0, so NM also starts it at boot when the client
+  # network is out of range.
   x connection modify $CL connection.autoconnect yes connection.autoconnect-priority 20
+  # The radio can't scan while it runs the hotspot, and NM won't activate a
+  # (non-hidden) client profile until its network shows up in a scan. So stop
+  # the hotspot, with its autoconnect off so NM doesn't restart it straight
+  # away, then rescan until the network appears.
   if exists $AP; then
-    if [ $fallback = 1 ]; then x connection modify $AP connection.autoconnect yes connection.autoconnect-priority 0
-    else x connection modify $AP connection.autoconnect no; fi
+    x connection modify $AP connection.autoconnect no
+    [ "$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)" = $AP ] && x connection down $AP
   fi
-  if x --wait "$WAIT" connection up $CL; then
+  if [ "$(nmcli -e no -g 802-11-wireless.hidden connection show id $CL)" != yes ]; then
+    echo "+ scanning for \"$ssid\""
+    seen=0 i=0
+    while [ $i -lt 10 ]; do
+      nmcli device wifi rescan ifname "$WIFI_IF" >/dev/null 2>&1   # may be refused right after a scan; harmless
+      sleep 2; i=$((i+1))
+      if nmcli -e no -t -f SSID device wifi list ifname "$WIFI_IF" --rescan no 2>/dev/null | grep -Fqx -- "$ssid"; then seen=1; break; fi
+    done
+    [ $seen = 1 ] && echo "found \"$ssid\" after $((i*2)) s" || echo "\"$ssid\" not seen in a scan (out of range, or 5 GHz only?); trying anyway"
+  fi
+  ok=0; x --wait "$WAIT" connection up $CL && ok=1
+  # re-arm the hotspot as the boot-time fallback (or leave it off)
+  if exists $AP && [ $fallback = 1 ]; then x connection modify $AP connection.autoconnect yes connection.autoconnect-priority 0; fi
+  if [ $ok = 1 ]; then
     echo "mode: client"
   else
     echo "client connection failed"

@@ -352,6 +352,14 @@ const hideBar=()=>{$('#bar').style.display='none';clearInterval(tick)};
 $('#b-x').onclick=hideBar;
 $('#b-keep').onclick=async()=>{$('#b-keep').disabled=true;try{await post({a:'confirm'})}catch(_){}$('#b-keep').disabled=false};
 $('#b-undo').onclick=async()=>{try{await post({a:'undo'})}catch(_){}};
+function explain(log){ // turn common NetworkManager errors into advice
+  const r=[[/Secrets were required|4-way handshake|ssid-not-found.*secrets|psk/i,'The Wi-Fi password was rejected. Check it and try again.'],
+    [/not seen in a scan|No network with SSID|no compatible access point|ssid-not-found/i,'The network wasn’t found. It may be out of range, or 5 GHz only (the stick’s Wi-Fi is 2.4 GHz).'],
+    [/IP configuration could not be reserved|ip-config-unavailable|DHCP/i,'Joined the network, but it gave the stick no address (DHCP). The router may be full or blocking new devices.'],
+    [/supplicant.*(timeout|disconnect)|association took too long|timeout/i,'The network didn’t answer in time. Move the stick closer to the router and try again.'],
+    [/not authorized|Insufficient privileges/i,'The wizard isn’t allowed to change this. Run sudo onw-doctor (polkit rule or netadmin group missing?).']];
+  for(const [re,m] of r)if(re.test(log))return m;return '';
+}
 async function watch(what,p,resumed){
   busy=true;let fails=0,confirmShown=false;clearInterval(tick);
   const hint=p&&p.a=='eth'&&p.ip&&p.mode!='dhcp'?`http://${p.ip.split('/')[0]}/`:'';
@@ -364,10 +372,10 @@ async function watch(what,p,resumed){
       const log=t.replace(/^__\w+__.*\n?/gm,'');
       if(c){dl=+c[1];skew=Date.now()/1000-now}
       if(d){busy=false;clearInterval(tick);done();
-        if(/__REVERTED__/.test(t)){const why=/Undo requested/.test(t)?'you pressed Undo':/failed/.test(t)?'it failed':'nobody pressed Keep in time';
-          bar('warn',`Undone: ${esc(what)} (${why}). The previous settings are back.`,{x:1,log});}
+        if(/__REVERTED__/.test(t)){const why=/Undo requested/.test(t)?'you pressed Undo':/failed/.test(t)?'it failed':'nobody pressed Keep in time',h=explain(log);
+          bar('warn',`Undone: ${esc(what)} (${why}). The previous settings are back.${h?'<br>'+h:''}`,{x:1,log,open:!h&&/failed/.test(t)});}
         else if(d[1]=='0'){bar('','Done: '+esc(what)+' ✓',{log});setTimeout(()=>{if(!busy)hideBar()},4000)}
-        else bar('err','That didn’t work: '+esc(what)+'. See the commands below.',{x:1,log,open:1});
+        else{const h=explain(log);bar('err','That didn’t work: '+esc(what)+'.'+(h?'<br>'+h:' See the commands below.'),{x:1,log,open:!h})}
         await load();overview();return}
       if(!/__RUNNING__/.test(t)&&n>=2){busy=false;done();hideBar();return}
       if(c&&!/__KEPT__/.test(t)){
