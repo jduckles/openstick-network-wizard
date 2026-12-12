@@ -76,6 +76,10 @@ ip link show "$ETH_IF" >/dev/null 2>&1 && pass "ETH_IF=$ETH_IF exists" || warn "
 h "web server"
 if systemctl is-active -q openstick-network-wizard 2>/dev/null; then pass "service active"; else fail "service not active (systemctl status openstick-network-wizard)"; fi
 systemctl is-enabled -q openstick-network-wizard 2>/dev/null && pass "service enabled at boot" || warn "service not enabled at boot"
+systemctl is-active -q openstick-network-wizard-sampler 2>/dev/null && pass "signal sampler running" || warn "signal sampler not running: no history graphs"
+if [ -s "$RUN/hist" ]; then age=$(( $(date +%s) - $(tail -n1 "$RUN/hist" | cut -d' ' -f1) ))
+  [ $age -lt 60 ] && pass "signal history fresh ($(wc -l < "$RUN/hist") samples, last ${age}s ago)" || warn "signal history stale (last sample ${age}s ago)"
+  echo "last sample: $(tail -n1 "$RUN/hist")"; fi
 grep -hE '^(ExecStart|User|SupplementaryGroups|NoNewPrivileges|ProtectSystem)' "$UNIT" 2>/dev/null
 [ "$(sed -n 's/^User=//p' "$UNIT" 2>/dev/null)" = onw ] && pass "web server runs as onw" || fail "web server unit does not set User=onw (old install? re-run sudo ./install.sh)"
 PORT=$(sed -n 's/.* -p \([0-9.:]*\).*/\1/p' "$UNIT" 2>/dev/null); PORT=${PORT##*:}; PORT=${PORT:-80}

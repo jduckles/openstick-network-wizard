@@ -29,16 +29,27 @@ Update: `git pull && sudo ./install.sh`. Re-running keeps your web password and 
 
 ## What you get
 
-- **Overview:** active uplink, LTE signal and operator, Wi-Fi mode, connected devices.
-- **Wi-Fi:**
-  - pick a network from a scan list (signal bars, security, channel)
-  - hotspot with a QR code to share, a password generator and a least-busy channel picker
-  - hotspot ⇄ client switching, with automatic fallback to the hotspot
-- **LTE:** APN, PIN, roaming, and *prefer Wi-Fi* vs *prefer LTE* when both are up.
-- **Ethernet:** share internet with the host, static address, or get internet from the host.
-- **Tailscale:** pick an exit node (your own or Mullvad), suggest the best one, allow LAN access, or offer the stick as an exit node.
-- **Auto-revert (as in OpenWrt LuCI):** a change that cuts you off undoes itself after 60 s unless you confirm it. Failed changes always undo themselves.
-- **Who can reach it:** only USB, your tailnet, and the stick's own hotspot by default, never LTE or a Wi-Fi network the stick has joined.
+One page that answers "am I online?" and lets you act straight away:
+
+- **Status at a glance:** "Online via mobile data", "Wi-Fi needs a sign-in page" or "Offline". It shows the operator, signal, Wi-Fi mode, devices, Tailscale and live throughput, plus an "updated N s ago" marker that warns when the data goes stale.
+- **Signal graphs:**
+  - mobile signal (% or RSRP in dBm) and Wi-Fi link quality or hotspot devices, for the last 15 min or 1 h
+  - quality bands, gaps where data is missing, and markers where the mode or uplink changed
+  - an **Aim** mode with 2-second updates while you position the stick
+  - history recorded on the stick by a small sampler
+- **Mode switches that apply on tap:** Wi-Fi *Hotspot / Join network / Off* and Mobile data *On / Off*.
+- **Expandable cards:**
+  - Join a Wi-Fi network (scan list)
+  - Hotspot (QR share, password generator, least-busy channel)
+  - Mobile data (APN, PIN, roaming, Wi-Fi-vs-mobile preference)
+  - USB Ethernet
+  - Tailscale exit nodes (your own or Mullvad)
+  - Connected devices
+- **Safe changes:**
+  - **Before:** the page knows how you're connected, and warns before a change that would cut you off, with *Try for 60 s* or *Apply and keep*.
+  - **After:** a bottom bar shows a live countdown with **Keep** / **Undo now**. Failed changes undo themselves.
+- **Who can reach it:** by default only USB, your tailnet, and the stick's own hotspot, never mobile data or a Wi-Fi network the stick has joined.
+- **System view:** status, last change, diagnostics and reboot.
 
 Command-line helpers:
 

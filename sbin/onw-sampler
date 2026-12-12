@@ -1,0 +1,39 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# onw-sampler — record link quality every INTERVAL seconds into a ring buffer in
+# $RUN/hist (tmpfs; ~360 lines = 1 h at 10 s). Runs as the unprivileged web user.
+# Line format (space separated, "-" = unknown):
+#   epoch lte% wifi% uplink wlan_rx wlan_tx usb_rx usb_tx lte_rx lte_tx wifi_mode clients inet rsrp sinr
+#   lte%  : ModemManager signal quality      wifi% : client-mode link quality (0-100)
+#   *_rx/tx: cumulative bytes (the browser turns them into rates)
+#   inet  : NetworkManager connectivity (full|limited|portal|none|unknown)
+#   rsrp/sinr: LTE dBm / dB when the modem reports extended signal info
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WIFI_IF=wlan0 ETH_IF=usb0 RUN=/run/onw INTERVAL=10 KEEP=360
+C=/etc/onw.conf
+[ -f $C ] && [ -n "$(find $C -maxdepth 0 -user root ! -perm /022 2>/dev/null)" ] && . $C
+H=$RUN/hist
+
+b() { cat "/sys/class/net/$1/statistics/$2_bytes" 2>/dev/null || echo -; }
+lteif=
+# ask ModemManager to refresh extended signal values (RSRP/SINR) every INTERVAL s
+mmcli -m any --signal-setup="$INTERVAL" >/dev/null 2>&1
+while :; do
+  now=$(date +%s)
+  lte=$(mmcli -m any -K 2>/dev/null | sed -n 's/^modem\.generic\.signal-quality\.value  *: *\([0-9]*\).*/\1/p')
+  # /proc/net/wireless: "wlan0: 0000   54.  -56.  ..." link quality out of 70 (client mode only)
+  wq=$(awk -v i="$WIFI_IF:" '$1==i{gsub(/\./,"",$3); if($3+0>0) printf "%d", ($3>70?70:$3)*100/70}' /proc/net/wireless 2>/dev/null)
+  up=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+  [ -n "$lteif" ] || { g=$(nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2=="gsm"{print $1; exit}')
+                       [ -n "$g" ] && lteif=$(nmcli -e no -g GENERAL.IP-IFACE device show "$g" 2>/dev/null); }
+  c=$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)
+  case $c in onw-ap) m=ap;; onw-client) m=client;; "") m=off;; *) m=other;; esac
+  inet=$(nmcli -t -f CONNECTIVITY general 2>/dev/null); inet=${inet:-unknown}
+  sig=$(mmcli -m any --signal-get -K 2>/dev/null)
+  rsrp=$(printf '%s\n' "$sig" | sed -n 's/^modem\.signal\.lte\.rsrp  *: *\(-\{0,1\}[0-9.]*\).*/\1/p')
+  sinr=$(printf '%s\n' "$sig" | sed -n 's/^modem\.signal\.lte\.snr  *: *\(-\{0,1\}[0-9.]*\).*/\1/p')
+  n=0; [ -r "/var/lib/NetworkManager/dnsmasq-$WIFI_IF.leases" ] && n=$(wc -l < "/var/lib/NetworkManager/dnsmasq-$WIFI_IF.leases")
+  echo "$now ${lte:--} ${wq:--} ${up:--} $(b "$WIFI_IF" rx) $(b "$WIFI_IF" tx) $(b "$ETH_IF" rx) $(b "$ETH_IF" tx) $(b "${lteif:-none}" rx) $(b "${lteif:-none}" tx) $m $n $inet ${rsrp:--} ${sinr:--}" >> "$H"
+  if [ "$(wc -l < "$H")" -gt $((KEEP + 30)) ]; then tail -n "$KEEP" "$H" > "$H.new" && mv "$H.new" "$H"; fi
+  sleep "$INTERVAL"
+done

@@ -17,6 +17,7 @@ browser ──HTTP+basic auth──▶ busybox httpd ──CGI──▶ api (POS
 | `sbin/onw-wifi` | 3 KB | `/usr/local/sbin/` (hotspot ⇄ client switcher) |
 | `sbin/onw-apply` | 2 KB | `/usr/local/sbin/` (runs changes, auto-revert) |
 | `sbin/onw-gate` | 2 KB | `/usr/local/sbin/` (who may talk to the web UI) |
+| `sbin/onw-sampler`, `www/chart.js` | 6 KB | signal history (service) and graphs |
 | `sbin/onw-doctor`, `www/diag.html`, `www/cgi-bin/diag` | 12 KB | diagnostics report and page |
 | `remote/onw-switch` | 2 KB | your laptop (switch over the tailnet without SSH) |
 | `LICENSE` | MIT | |
@@ -44,7 +45,7 @@ sudo nmcli connection up onw-lte
 ping -c 2 github.com
 ```
 
-(The wizard takes over this `onw-lte` profile later; its LTE tab rewrites it with whatever you choose.)
+(The wizard takes over this `onw-lte` profile later; its Mobile data card rewrites it with whatever you choose.)
 
 ### 1b. Install the wizard
 
@@ -69,7 +70,7 @@ sudo ./install.sh tailscale
 
 This runs Tailscale's official installer (`curl -fsSL https://tailscale.com/install.sh | sh`, which adds their apt repository for the stick's Debian release). It turns on IP forwarding so the stick can later act as an exit node, enables `tailscaled`, and runs `tailscale up --hostname openstick --ssh`. It prints a **login URL**: open it on any device and approve the stick. With Tailscale SSH on, `ssh user@openstick` works from anywhere on your tailnet, over LTE.
 
-Unattended (no URL to click): generate an auth key in the Tailscale admin console and run `TS_AUTHKEY=tskey-… sudo ./install.sh tailscale`. `TS_HOSTNAME=…` changes the name. You can also install Tailscale later and log in from the wizard's **Tailscale** tab.
+Unattended (no URL to click): generate an auth key in the Tailscale admin console and run `TS_AUTHKEY=tskey-… sudo ./install.sh tailscale`. `TS_HOSTNAME=…` changes the name. You can also install Tailscale later and log in from the wizard's **Tailscale** card.
 
 Tailscale's own manual steps, if you'd rather not use the helper:
 
@@ -120,12 +121,31 @@ Every section has **Auto-revert in 60 s unless I confirm**, on by default. With 
 
 So a typo in the USB address or a wrong APN can't lock you out for good. The Wi-Fi forms untick it for you when you're connected *over that Wi-Fi*, because you couldn't confirm a change that intentionally disconnects you. The page tells you so.
 
-### The interface at a glance
+### The page
 
-- **Overview:** which link carries the internet (with "LTE on standby" when Wi-Fi client is preferred), LTE signal, technology and operator, Wi-Fi mode and SSID, the USB address, your tailnet IP, and a table of **connected devices** (DHCP leases from the hotspot and USB, with names). It refreshes every 5 s.
-- **Header chips:** current uplink, Wi-Fi mode, and *how you're connected* (USB / Wi-Fi / Tailscale), so you know what a change will cut.
-- **Unsaved-change dots** on tabs and buttons, plus a warning if you leave with unsaved edits.
-- **Dry run** (`DRYRUN=1`): the banner lists the exact commands without running them.
+Everything is on one page. **System** (top right) holds the status dump, the last change log, diagnostics and reboot.
+
+1. **Status banner:** "Online via mobile data · mobile data on standby", "Wi-Fi needs a sign-in page", "Connected, but no internet", or "Offline". It uses NetworkManager's connectivity check, so it reports real internet access rather than just the presence of a route. The line under it shows the operator and signal, Wi-Fi mode and SSID, hotspot devices, your Tailscale IP, how *you* are connected, and live throughput. The dot top right says **live** or **updated N s ago**, turns amber after 12 s without data, and red after 30 s.
+2. **Graphs:**
+   - **Mobile signal:** quality %, or **dBm** (RSRP) with SINR underneath. Faint bands mark poor, fair, good and excellent. The line breaks where there was no signal, and dashed lines mark Wi-Fi mode or uplink changes. Hover or drag for exact values.
+   - **Wi-Fi:** link quality in client mode, or the number of hotspot devices. 15 min or 1 h windows.
+   - **Aim** polls every 2 s for two minutes, for finding the best spot for the stick.
+   - **Where the history comes from:** `onw-sampler`, a small service running as `onw`, writes one line every 10 s to `/run/onw/hist` (memory only, the last hour).
+3. **Mode switches:** tap **Hotspot / Join network / Off** or mobile data **On / Off**, and the change applies straight away.
+   - **Join network with nothing saved:** the Join card opens instead, with a scan.
+   - **Disconnect warning:** if the change would cut the link you're using (e.g. you're on the hotspot), a dialog says so and offers **Try for 60 s** (undone unless someone presses Keep) or **Apply and keep**.
+4. **Cards:** each shows a one-line summary and a status pill. Open one to edit it.
+   - **Unsaved edits:** the pill turns to *unsaved*, and the Apply buttons stick to the bottom of the screen.
+   - **Wi-Fi cards:** offer **Save & join** / **Save & use hotspot**, or **Save only**.
+5. **Bottom bar:** shows progress, then **"New settings are on: … Keep them? Undoing in 42 s"** with **Keep** and **Undo now**.
+   - **If the page loses contact:** it says whether that was expected, and where to reconnect (hotspot name, USB address, Tailscale).
+   - **Opening the page from another device mid-change** shows "A change is waiting for you", so you can Keep it from there.
+
+Accessibility:
+- The mode switches are real radio groups, so they work with a keyboard and screen reader.
+- Every field has a linked label, and scan results are buttons with spoken descriptions.
+- The status banner and bottom bar are live regions.
+- Signal never relies on colour alone, and animations stop under *reduce motion*.
 
 ## 3. LTE
 
@@ -146,7 +166,7 @@ nmcli --wait 90 connection up id onw-lte
 - `gsm.home-only yes` blocks roaming. *Allow roaming* sets it to `no`.
 - With the APN blank, it uses `gsm.auto-config yes` in place of `gsm.apn`.
 
-**Check it:** the *LTE* tab shows signal bars, technology, operator, registration, and data used since boot. The *System* tab's status, or `mmcli -m any` (signal, operator, registration) and `nmcli device`.
+**Check it:** the status banner and **Mobile signal** graph show operator, technology and signal history. **System** shows the raw status, or use `mmcli -m any` (signal, operator, registration) and `nmcli device`.
 
 **Turn it off:** untick *Mobile data on* and apply (runs `nmcli radio wwan off`).
 
@@ -177,7 +197,7 @@ onw-wifi ap
 
 ## 5. Wi-Fi client
 
-**In the UI:** *Join a network* scans when you open the Wi-Fi tab (or press **Scan**). It lists nearby networks strongest first, with signal bars, security, channel, and "· 3 APs" where several access points share a name. It also marks the network you're **connected** to and the one that's **saved**. Click a network: the name and security fill in and the cursor jumps to the password. For a hidden network, click the *hidden network* row (or just type the name) and tick *Hidden network*. Then **Save & join**.
+**In the UI:** the **Join a Wi-Fi network** card scans when you open it (or press **Scan**). It lists nearby networks strongest first, with signal bars, security, channel, and "· 3 APs" where several access points share a name. It also marks the network you're **connected** to and the one that's **saved**. Click a network: the name and security fill in and the cursor jumps to the password. For a hidden network, click the *hidden network* row (or just type the name) and tick *Hidden network*. Then **Save & join**.
 
 WPA3-only networks are shown greyed out. The client profile uses WPA2/WPA-Personal (`wpa-psk`), which WPA2/WPA3 "transition" networks also accept.
 
@@ -296,7 +316,7 @@ What follows from that:
 
 ## 6b. Tailscale exit nodes
 
-The **Tailscale** tab shows whether the stick is connected to your tailnet, its tailnet name and IP, and the exit node in use (also shown as a chip in the header).
+The **Tailscale** card shows whether the stick is connected to your tailnet, its tailnet name, and the exit node in use. Your Tailscale IP is also in the status banner.
 
 **Choosing an exit node:** the list shows every peer that offers itself as an exit node. Your own machines come first, then Mullvad locations with country flags and city if your tailnet has the Mullvad add-on. Offline nodes are greyed out, and there's a filter box. **Suggest best** asks Tailscale (`tailscale exit-node suggest`) and selects its pick. Choose **None** to go straight out the local uplink again. Then **Apply**:
 
@@ -311,7 +331,7 @@ tailscale set --exit-node=                       # back to "None"
 
 **Offering the stick as an exit node:** tick *Offer this stick as an exit node* (`tailscale set --advertise-exit-node=true`), then approve it under *Edit route settings* in the Tailscale admin console. Your other devices can then send their internet traffic out through the stick's LTE or Wi-Fi uplink. `install.sh tailscale` already enabled the IP forwarding this needs. A node can't use an exit node and offer one at the same time, so the page untangles the two options for you.
 
-**Not logged in?** The tab offers **Log in to Tailscale**, which runs `tailscale login`. The approval link appears in the banner; open it on any device.
+**Not logged in?** The card offers **Log in to Tailscale**, which runs `tailscale login`. The approval link appears in the bottom bar's command output; open it on any device.
 
 ## 7. USB Ethernet (`usb0`)
 
@@ -353,7 +373,7 @@ journalctl -u NetworkManager -f                # live NM log
 - **Hotspot/USB clients get no internet, but the stick does?** If Docker is installed, it sets the firewall's `FORWARD` policy to `DROP`, which blocks NetworkManager's sharing. Allow the shared interfaces through Docker's `DOCKER-USER` chain (`doctor` prints the exact commands).
 - **Carrier address starts with 100.64–100.127?** That's carrier-grade NAT space, the same range Tailscale uses. It normally coexists fine. If DNS fails only with Tailscale up, check `doctor`'s DNS section and the carrier's nameservers.
 - **A change locked you out?** If auto-revert was on, wait 60 s; the old settings come back on their own.
-- **See what happened:** the *System* tab shows the last change's output (also `/run/onw/log`). Web server log: `journalctl -u openstick-network-wizard`.
+- **See what happened:** **System** shows the last change's output (also `/run/onw/log`). Web server log: `journalctl -u openstick-network-wizard`.
 - **Try changes safely:** set `DRYRUN=1` in `/etc/onw.conf`. The UI then shows exactly which `nmcli` commands it *would* run.
 
 ## 10. Security notes

@@ -7,8 +7,8 @@
 # operator setting. It never runs a shell on request data: every change is a
 # list of argv lines (do / undo / commit) executed by onw-apply without eval.
 #
-# GET  ?a=token|overview|status|get|scan|log|appsk|ts|ts_suggest
-# POST a=wifi_ap|wifi_client|wifi_mode|lte|eth|ts|ts_login|reboot|confirm  (+ t=<token>, safe=1)
+# GET  ?a=token|overview|hist|sig|status|get|scan|log|appsk|ts|ts_suggest
+# POST a=wifi_ap|wifi_client|wifi_mode|lte|eth|ts|ts_login|reboot|confirm|undo  (+ t=<token>, safe=1)
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 WIFI_IF=wlan0 ETH_IF=usb0 RUN=/run/onw DRYRUN=0
@@ -65,7 +65,7 @@ start() {
     for p in do undo commit; do echo "-- $p:"; tr '\t' ' ' < "$RUN/$p"; done; exit 0
   fi
   safe=0; [ "$(f safe)" = 1 ] && safe=1
-  : > "$RUN/log"
+  printf '__WHAT__ %s\n' "${WHAT:-Change}" > "$RUN/log"
   setsid onw-apply "$safe" </dev/null >>"$RUN/log" 2>&1 &
   hdr; echo "OK applying"; exit 0
 }
@@ -146,6 +146,8 @@ wifi_profile() { # $1 = ap|client
       802-11-wireless-security.group ccmp 802-11-wireless-security.pmf disable
     set -- "$@" 802-11-wireless-security.psk "$psk"
   fi
+  if [ $kind = ap ]; then WHAT="Hotspot settings \"$ssid\""; else WHAT="Wi-Fi network \"$ssid\""; fi
+  [ "$(f activate)" = 1 ] && { [ $kind = ap ] && WHAT="$WHAT, switch to hotspot" || WHAT="Join \"$ssid\""; }
   plan
   keep_active "$WIFI_IF"
   UNDO nmcli radio wifi "$(onoff "$(nmcli radio wifi)")"
@@ -159,6 +161,7 @@ wifi_profile() { # $1 = ap|client
 wifi_mode() {
   mode=$(f mode)
   case $mode in ap|client|off) ;; *) die "mode must be ap, client or off";; esac
+  case $mode in ap) WHAT="Wi-Fi: hotspot";; client) WHAT="Wi-Fi: join \"$(getp onw-client 802-11-wireless.ssid)\"";; off) WHAT="Wi-Fi off";; esac
   plan
   keep_active "$WIFI_IF"
   UNDO nmcli radio wifi "$(onoff "$(nmcli radio wifi)")"
@@ -168,6 +171,7 @@ wifi_mode() {
 }
 
 lte() {
+  WHAT="Mobile data settings"; [ "$(f enabled)" != 1 ] && WHAT="Mobile data off"
   plan
   keep_active "$(nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2=="gsm"{print $1; exit}')"
   UNDO nmcli radio wwan "$(onoff "$(nmcli radio wwan)")"
@@ -210,6 +214,7 @@ eth() {
     dhcp)   set -- "$@" ipv4.method auto ipv6.method auto;;
     *) die "mode must be shared, static or dhcp";;
   esac
+  WHAT="USB Ethernet: $mode${ip:+ $ip}"
   plan
   keep_active "$ifn"
   keep_others_off ethernet "$ifn"
@@ -224,6 +229,7 @@ ts_set() {
   for v in "$node" "$pn"; do is "$v" '[A-Za-z0-9._:-]{0,253}' || die "bad exit node name"; done
   [ -n "$node" ] && [ "$(f adv)" = 1 ] && die "can't use an exit node and offer one at the same time"
   tf() { if [ "$1" = 1 ]; then echo true; else echo false; fi; }
+  WHAT="Tailscale exit node: ${node:-none}"; [ "$(f adv)" = 1 ] && WHAT="Offer this stick as an exit node"
   plan
   DO   tailscale set "--exit-node=$node" "--exit-node-allow-lan-access=$(tf "$(f lan)")" "--advertise-exit-node=$(tf "$(f adv)")"
   UNDO tailscale set "--exit-node=$pn" "--exit-node-allow-lan-access=$(tf "$(f prev_lan)")" "--advertise-exit-node=$(tf "$(f prev_adv)")"
@@ -269,6 +275,8 @@ overview() { # live dashboard data, key=value lines
   echo "uptime=$(cut -d' ' -f1 /proc/uptime)"
   echo "uplink=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)"
   echo "dry=$DRYRUN"
+  echo "inet=$(nmcli -t -f CONNECTIVITY general 2>/dev/null)"
+  echo "wifi_sig=$(awk -v i="$WIFI_IF:" '$1==i{gsub(/\./,"",$3); if($3+0>0) printf "%d", ($3>70?70:$3)*100/70}' /proc/net/wireless 2>/dev/null)"
   onw-wifi status 2>/dev/null | sed -n 's/^mode: */wifi_mode=/p'
   wc=$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)
   echo "wifi_conn=$wc"
@@ -313,6 +321,12 @@ case $REQUEST_METHOD:$(f a) in
   GET:get)      get;;
   GET:log)      hdr; cat "$RUN/log" 2>/dev/null; echo "__NOW__ $(date +%s)"; running && echo "__RUNNING__";;
   GET:overview) overview;;
+  GET:sig)      hdr  # cheap, for "aim mode"
+                mmcli -m any -K 2>/dev/null | sed -n 's/^modem\.generic\.signal-quality\.value  *: */lte=/p'
+                mmcli -m any --signal-get -K 2>/dev/null | sed -n -e 's/^modem\.signal\.lte\.rsrp  *: */rsrp=/p' -e 's/^modem\.signal\.lte\.snr  *: */sinr=/p'
+                awk -v i="$WIFI_IF:" '$1==i{gsub(/\./,"",$3); if($3+0>0) printf "wifi=%d\n", ($3>70?70:$3)*100/70}' /proc/net/wireless 2>/dev/null;;
+  GET:hist)     hdr; since=$(f since); is "$since" '[0-9]{1,12}' || since=0
+                tail -n 360 "$RUN/hist" 2>/dev/null | awk -v s="$since" '$1>s';;
   GET:appsk)    hdr; gets onw-ap 802-11-wireless-security.psk;;
   GET:ts)       ts_json;;
   GET:ts_suggest) hdr; tailscale exit-node suggest 2>&1;;
@@ -323,9 +337,10 @@ case $REQUEST_METHOD:$(f a) in
       wifi_ap) wifi_profile ap;; wifi_client) wifi_profile client;; wifi_mode) wifi_mode;;
       lte) lte;; eth) eth;; ts) ts_set;;
       ts_login) command -v tailscale >/dev/null || die "tailscale is not installed"
-                plan; DO tailscale login --timeout=180s; start;;
-      reboot)   plan; DO systemctl reboot; start;;
+                WHAT="Tailscale login"; plan; DO tailscale login --timeout=180s; start;;
+      reboot)   WHAT="Reboot"; plan; DO systemctl reboot; start;;
       confirm)  : > "$RUN/confirmed"; hdr; echo "OK kept";;
+      undo)     : > "$RUN/undo-now"; hdr; echo "OK undoing";;
       *) die "unknown action";;
     esac;;
   *) die "unknown action";;

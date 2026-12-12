@@ -37,7 +37,7 @@ runplan() { # runplan FILE [reverse]
   done < "$src"
 }
 
-rm -f "$RUN/confirmed"
+rm -f "$RUN/confirmed" "$RUN/undo-now"
 sleep 1                      # let the HTTP reply reach the browser first
 runplan do; rc=$?
 echo "__RESULT__ $rc"
@@ -46,13 +46,14 @@ if [ $rc != 0 ]; then
   echo "The change failed, so undoing it…"; kept=0
 elif [ "$safe" = 1 ]; then
   echo "__CONFIRM__ $(( $(date +%s) + ONW_CONFIRM ))"
-  i=0; while [ $i -lt "$ONW_CONFIRM" ] && [ ! -e "$RUN/confirmed" ]; do sleep 1; i=$((i+1)); done
-  [ -e "$RUN/confirmed" ] || { echo "No confirmation, so restoring the previous settings…"; kept=0; }
+  i=0; while [ $i -lt "$ONW_CONFIRM" ] && [ ! -e "$RUN/confirmed" ] && [ ! -e "$RUN/undo-now" ]; do sleep 1; i=$((i+1)); done
+  if [ -e "$RUN/undo-now" ] && [ ! -e "$RUN/confirmed" ]; then echo "Undo requested."; kept=0
+  elif [ ! -e "$RUN/confirmed" ]; then echo "No confirmation, so restoring the previous settings…"; kept=0; fi
 fi
 if [ $kept = 1 ]; then
   runplan commit; [ "$safe" = 1 ] && echo "__KEPT__"
 else
   runplan undo reverse; echo "__REVERTED__"; [ $rc = 0 ] && rc=3
 fi
-rm -f "$RUN/do" "$RUN/undo" "$RUN/commit" "$RUN/do.r" "$RUN/undo.r" "$RUN/confirmed"
+rm -f "$RUN/do" "$RUN/undo" "$RUN/commit" "$RUN/do.r" "$RUN/undo.r" "$RUN/confirmed" "$RUN/undo-now"
 echo "__DONE__ $rc"

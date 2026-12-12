@@ -17,6 +17,7 @@
 set -e
 PREFIX=/opt/openstick-network-wizard ONW_USER=${ONW_USER:-admin}
 UNIT=/etc/systemd/system/openstick-network-wizard.service
+SUNIT=/etc/systemd/system/openstick-network-wizard-sampler.service
 RULE=/etc/polkit-1/rules.d/50-openstick-network-wizard.rules
 SVCUSER=onw GROUP=netadmin
 [ -n "$PORT" ] || PORT=$(sed -n 's/.* -p \([0-9]*\) .*/\1/p' "$UNIT" 2>/dev/null)
@@ -62,9 +63,9 @@ tailscale)
   tailscale ip -4 | sed 's/^/tailnet address: /'
   exit 0;;
 uninstall)
-  systemctl disable --now openstick-network-wizard 2>/dev/null || true
-  rm -rf "$PREFIX" "$UNIT" "$RULE" /run/onw
-  rm -f /usr/local/sbin/onw-wifi /usr/local/sbin/onw-apply /usr/local/sbin/onw-doctor /usr/local/sbin/onw-gate
+  systemctl disable --now openstick-network-wizard openstick-network-wizard-sampler 2>/dev/null || true
+  rm -rf "$PREFIX" "$UNIT" "$SUNIT" "$RULE" /run/onw
+  rm -f /usr/local/sbin/onw-wifi /usr/local/sbin/onw-apply /usr/local/sbin/onw-doctor /usr/local/sbin/onw-gate /usr/local/sbin/onw-sampler
   command -v tailscale >/dev/null && tailscale set --operator= 2>/dev/null || true
   userdel "$SVCUSER" 2>/dev/null || true
   groupdel "$GROUP" 2>/dev/null || true
@@ -91,7 +92,7 @@ else useradd --system --user-group --groups "$GROUP" --no-create-home --home-dir
 install -d -m 755 "$PREFIX/www/cgi-bin"
 install -m 644 www/index.html www/diag.html www/qr.js "$PREFIX/www/"
 install -m 755 www/cgi-bin/api www/cgi-bin/diag "$PREFIX/www/cgi-bin/"
-install -m 755 sbin/onw-wifi sbin/onw-apply sbin/onw-doctor sbin/onw-gate /usr/local/sbin/
+install -m 755 sbin/onw-wifi sbin/onw-apply sbin/onw-doctor sbin/onw-gate sbin/onw-sampler /usr/local/sbin/
 [ "${ONW_ADOPT:-1}" = 1 ] && adopt
 
 # ---- web password (kept on re-install) ----------------------------------------
@@ -153,26 +154,11 @@ if [ "${ONW_CONNCHECK:-1}" = 1 ] && [ ! -f "$CC" ] && ! grep -qs '^\[connectivit
   echo "enabled NetworkManager connectivity checking ($CC)"
 fi
 
-# ---- service ------------------------------------------------------------------
-cat > "$UNIT" <<EOF
-[Unit]
-Description=OpenStick Network Wizard (busybox httpd)
-After=NetworkManager.service polkit.service
-Wants=NetworkManager.service
-
-[Service]
-ExecStart=$BB httpd -f -p $PORT -h $PREFIX/www -c $PREFIX/httpd.conf
-Restart=on-failure
-User=$SVCUSER
-Group=$SVCUSER
-SupplementaryGroups=$GROUP
+# ---- services -------------------------------------------------------------------
+HARDEN='UMask=0077
 RuntimeDirectory=onw
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
-UMask=0077
-# may bind port $PORT, nothing else privileged; can never gain privileges
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -186,15 +172,48 @@ RestrictSUIDSGID=yes
 RestrictRealtime=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-SystemCallArchitectures=native
+SystemCallArchitectures=native'
+cat > "$UNIT" <<EOF
+[Unit]
+Description=OpenStick Network Wizard (busybox httpd)
+After=NetworkManager.service polkit.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=$BB httpd -f -p $PORT -h $PREFIX/www -c $PREFIX/httpd.conf
+Restart=on-failure
+User=$SVCUSER
+Group=$SVCUSER
+SupplementaryGroups=$GROUP
+# may bind port $PORT, nothing else privileged; can never gain privileges
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+$HARDEN
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > "$SUNIT" <<EOF
+[Unit]
+Description=OpenStick Network Wizard signal sampler (1 h history in /run/onw)
+After=NetworkManager.service ModemManager.service
+
+[Service]
+ExecStart=/usr/local/sbin/onw-sampler
+Restart=always
+RestartSec=10
+User=$SVCUSER
+Group=$SVCUSER
+SupplementaryGroups=$GROUP
+CapabilityBoundingSet=
+$HARDEN
 
 [Install]
 WantedBy=multi-user.target
 EOF
 rm -rf /run/onw                     # may hold root-owned files from older versions
 systemctl daemon-reload
-systemctl enable openstick-network-wizard >/dev/null 2>&1
-systemctl restart openstick-network-wizard
+systemctl enable openstick-network-wizard openstick-network-wizard-sampler >/dev/null 2>&1
+systemctl restart openstick-network-wizard openstick-network-wizard-sampler
 U="http://192.168.5.1$( [ "$PORT" = 80 ] || echo ":$PORT" )"
 echo "OpenStick Network Wizard running as user $SVCUSER on port $PORT: $U/   (diagnostics: $U/diag.html)"
 echo "tip: add yourself to '$GROUP' to run nmcli/onw-wifi without sudo: sudo usermod -aG $GROUP \$USER"
