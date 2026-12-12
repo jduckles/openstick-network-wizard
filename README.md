@@ -21,7 +21,11 @@ It starts at boot: `install.sh` enables the `openstick-network-wizard` systemd s
 
 No internet on the stick yet? See [TUTORIAL.md §1](TUTORIAL.md#1-install) for bringing LTE up with one `nmcli` command, or for installing from your computer with `scp`.
 
+The installer **adopts your image's existing profiles**: e.g. `hotspot` → `onw-ap`, `lte` → `onw-lte`, a saved Wi-Fi network → `onw-client`. All their settings are kept, and the wizard manages them from then on. USB profiles are left alone. Skip with `ONW_ADOPT=0`.
+
 Update: `git pull && sudo ./install.sh`. Remove: `sudo ./install.sh uninstall`.
+
+**Something not working?** Run `sudo ./install.sh doctor` and paste the output into an issue. It checks the service, the API, profiles, routes, DNS, internet, forwarding, and Docker's firewall policy.
 
 ## What you get
 

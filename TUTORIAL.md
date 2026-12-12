@@ -53,6 +53,8 @@ cd openstick-network-wizard
 sudo ./install.sh                     # asks for a web UI password
 ```
 
+The installer adopts the image's own profiles by renaming them, keeping every setting. A Wi-Fi AP profile (e.g. `hotspot`) becomes `onw-ap`, a Wi-Fi client profile becomes `onw-client`, and a mobile profile (e.g. `lte`) becomes `onw-lte`. That way the wizard shows and controls what's already running instead of starting empty. USB profiles are not touched. Run it again any time with `sudo ./install.sh adopt`, or skip it with `ONW_ADOPT=0`. To undo a rename: `nmcli connection modify onw-ap connection.id hotspot`.
+
 Options: `sudo PORT=8080 ONW_USER=admin ONW_PASS='…' ./install.sh`. Update later with `git pull && sudo ./install.sh`. Remove with `sudo ./install.sh uninstall`.
 
 **No internet on the stick?** Clone on your computer, then `scp -r openstick-network-wizard user@192.168.5.1:` and run `sudo ./install.sh` on the stick. busybox (the web server) must already be there, or copy its arm64 `.deb` over and `sudo dpkg -i busybox_*.deb`.
@@ -89,6 +91,8 @@ DRYRUN=0          # 1 = only show the nmcli commands, run nothing (good for a fi
 ## 2. How it manages connections
 
 The configurator owns four NetworkManager profiles and leaves everything else alone, apart from turning off autoconnect on competing profiles:
+
+Existing image profiles are adopted into these names at install (see §1b).
 
 | Profile | What it is |
 |---|---|
@@ -339,6 +343,10 @@ journalctl -u NetworkManager -f                # live NM log
 - **Lost the Wi-Fi?** USB still works: `ssh user@192.168.5.1`, then `sudo onw-wifi ap`.
 - **Lost USB after an Ethernet change?** Use the hotspot (`192.168.4.1`) or the tailnet, and set Ethernet back to *Shared, 192.168.5.1/24*.
 - **Restore the image's stock profiles:** `nmcli connection show` to find their names, then `nmcli connection modify <name> connection.autoconnect yes`, and delete the `onw-*` profiles you don't want (`nmcli connection delete id onw-ap`).
+- **Nothing works / page empty?** Run `sudo ./install.sh doctor`. It reports the service and port, an API self-test, profiles, devices, routes, DNS, internet reachability, IP forwarding, and Docker's firewall policy.
+- **Forms empty, mode shows "other (hotspot)"?** The image's profiles weren't adopted. Run `sudo ./install.sh adopt`.
+- **Hotspot/USB clients get no internet, but the stick does?** If Docker is installed, it sets the firewall's `FORWARD` policy to `DROP`, which blocks NetworkManager's sharing. Allow the shared interfaces through Docker's `DOCKER-USER` chain (`doctor` prints the exact commands).
+- **Carrier address starts with 100.64–100.127?** That's carrier-grade NAT space, the same range Tailscale uses. It normally coexists fine. If DNS fails only with Tailscale up, check `doctor`'s DNS section and the carrier's nameservers.
 - **A change locked you out?** If auto-revert was on, wait 60 s; the old settings come back on their own.
 - **See what happened:** the *System* tab shows the last change's output (also `/run/onw/log`). Web server log: `journalctl -u openstick-network-wizard`.
 - **Try changes safely:** set `DRYRUN=1` in `/etc/onw.conf`. The UI then shows exactly which `nmcli` commands it *would* run.
