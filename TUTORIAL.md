@@ -16,6 +16,7 @@ browser ──HTTP+basic auth──▶ busybox httpd ──CGI──▶ api (POS
 | `www/cgi-bin/api` | 15 KB | `/opt/openstick-network-wizard/www/cgi-bin/` |
 | `sbin/onw-wifi` | 3 KB | `/usr/local/sbin/` (hotspot ⇄ client switcher) |
 | `sbin/onw-apply` | 2 KB | `/usr/local/sbin/` (runs changes, auto-revert) |
+| `sbin/onw-gate` | 2 KB | `/usr/local/sbin/` (who may talk to the web UI) |
 | `sbin/onw-doctor`, `www/diag.html`, `www/cgi-bin/diag` | 12 KB | diagnostics report and page |
 | `remote/onw-switch` | 2 KB | your laptop (switch over the tailnet without SSH) |
 | `LICENSE` | MIT | |
@@ -84,9 +85,12 @@ Open **http://192.168.5.1/** and sign in as `admin` with your password.
 Settings live in `/etc/onw.conf`:
 
 ```sh
-WIFI_IF=wlan0     # Wi-Fi interface
-ETH_IF=usb0       # default Ethernet interface
-DRYRUN=0          # 1 = only show the nmcli commands, run nothing (good for a first look)
+WIFI_IF=wlan0               # Wi-Fi interface
+ETH_IF=usb0                 # default Ethernet interface
+TRUST='lo usb* tailscale0'  # interfaces whose clients may use the UI (+ Wi-Fi while it's the hotspot)
+TRUST_WIFI_CLIENT=0         # 1 = also trust a Wi-Fi network the stick joined as a client
+ALLOW_HOSTS=                # extra host names the UI may be reached by
+DRYRUN=0                    # 1 = only show the planned commands, run nothing (good for a first look)
 ```
 
 ## 2. How it manages connections
@@ -110,8 +114,8 @@ Leaving a password field blank keeps the saved password.
 
 Every section has **Auto-revert in 60 s unless I confirm**, on by default. With it ticked:
 
-1. `onw-apply` snapshots `/etc/NetworkManager/system-connections`, the active profiles and the radio states.
-2. It runs the change. If the change fails, the snapshot is restored at once.
+1. The API writes the change as three plain command lists: **do**, **undo** (how to put back exactly what it touches: autoconnect flags, radio state, the previously active connection) and **commit** (cleanup once you keep it). A profile being replaced is renamed `onw-ap.prev` rather than deleted, so undo just renames it back.
+2. `onw-apply` runs *do*. If any step fails, *undo* runs at once, whether or not auto-revert is ticked, so a change is never left half-applied.
 3. If it succeeds, a banner asks **Keep settings?** with a countdown. Press **Keep** (or, if the change moved you, open the new address and press it there). Otherwise the stick puts everything back and reconnects what was up before.
 
 So a typo in the USB address or a wrong APN can't lock you out for good. The Wi-Fi forms untick it for you when you're connected *over that Wi-Fi*, because you couldn't confirm a change that intentionally disconnects you. The page tells you so.
@@ -354,7 +358,28 @@ journalctl -u NetworkManager -f                # live NM log
 
 ## 10. Security notes
 
-- **Login and CSRF.** HTTP basic auth protects the whole site (password hashed by `busybox httpd -m` when the build supports it). A per-boot token means another website you visit can't post changes to the stick.
-- **No LTE access.** Requests that arrive directly over the LTE uplink are refused, so the UI isn't exposed to your carrier's network even without a firewall.
-- **Encryption.** Traffic is plain HTTP, so basic-auth credentials aren't encrypted by the configurator itself. Over USB that's a point-to-point cable; the tailnet is WireGuard-encrypted; the hotspot is WPA2. Don't open it to an untrusted LAN while in client mode, or bind it more tightly by adding `-p 192.168.5.1:80` in `/etc/systemd/system/openstick-network-wizard.service`.
-- **Root, but checked first.** The CGI runs as root, because `nmcli` changes need it. Every value is checked (SSID length, PSK charset, APN, CIDR…), each value reaches `nmcli` as its own argument, and the API never `eval`s input.
+**Privilege model.** The installer creates a system user **`onw`** (no shell, no home) in a group **`netadmin`**. The web server and both CGI scripts run as `onw`, under a locked-down systemd unit: it can bind its port and nothing else, can never gain privileges (`NoNewPrivileges`), and sees the filesystem read-only except its own `/run/onw`. What `netadmin` may do is set by one polkit rule (`/etc/polkit-1/rules.d/50-openstick-network-wizard.rules`): manage NetworkManager and ModemManager, and reboot. Tailscale is told `--operator=onw`, so exit-node changes work without root. There's no sudo and nothing setuid; a bug in the web code can, at worst, change network settings, which the logged-in user could do anyway.
+
+Add yourself to the group to use `nmcli` and `onw-wifi` without sudo: `sudo usermod -aG netadmin $USER` (log in again).
+
+**Who can reach it.**
+- **Interface allowlist:** requests are answered only if they arrive on an interface in `TRUST` (default `lo usb* tailscale0`), or on Wi-Fi *while the stick runs the hotspot*.
+- **Refused by default:** the LTE uplink, Docker bridges, and any Wi-Fi network the stick has joined as a client. A café's network would otherwise see the login page and could sniff the basic-auth password, since it's plain HTTP. Set `TRUST_WIFI_CLIENT=1` in `/etc/onw.conf` if you trust your home network.
+- **DNS-rebinding guard:** the `Host` header must be an IP address, the stick's hostname, `*.ts.net`, `*.local`, or a name in `ALLOW_HOSTS`.
+
+**Login and CSRF.**
+- **Login:** HTTP basic auth covers the whole site. The password hash file is readable only by root and `onw`.
+- **CSRF:** a per-boot token, which other websites can't read, is required for every change.
+
+**Encryption.** The traffic is plain HTTP, so the network carrying it has to provide the protection. USB is a cable, the tailnet is WireGuard-encrypted, and the hotspot is WPA2. That's why the other networks are refused by default.
+
+**No shell on request data.**
+- **Validation:** every value is checked (SSID length, PSK charset, APN, CIDR…).
+- **No shell:** changes are stored as tab-separated argument lists, which `onw-apply` runs directly, with no `eval` and no generated scripts. Request fields containing control characters are dropped, so a value can't break that format.
+- **Locking:** one change at a time, enforced with `flock`.
+
+**Config.** `/etc/onw.conf` is shell syntax, so every script ignores it unless it's owned by root and not group- or world-writable.
+
+**Secrets.** Passwords never come back in API responses, except the hotspot password for the QR code. They're masked as `********` in logs, and they don't stay on disk outside NetworkManager. `remote/onw-switch` passes your password to curl on stdin, so it never appears in `ps`.
+
+**Diagnostics.** `/diag.html` runs as `onw`, so it skips firewall checks. Run `sudo onw-doctor` over SSH for the full report.

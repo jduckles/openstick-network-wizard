@@ -1,0 +1,35 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# onw-gate — decide whether a CGI request may be answered. Reads REMOTE_ADDR and
+# HTTP_HOST from the environment. Prints the interface the request came in on and
+# exits 0, or prints a reason and exits 1.
+#  * Interfaces are an allowlist (TRUST). Wi-Fi counts only while it's our hotspot;
+#    a network we joined as a client is untrusted unless TRUST_WIFI_CLIENT=1.
+#  * Host must be an IP literal or a name an outsider can't point at us
+#    (DNS-rebinding guard); add more with ALLOW_HOSTS.
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WIFI_IF=wlan0 TRUST='lo usb* tailscale0' TRUST_WIFI_CLIENT=0 ALLOW_HOSTS=
+C=/etc/onw.conf
+[ -f $C ] && [ -n "$(find $C -maxdepth 0 -user root ! -perm /022 2>/dev/null)" ] && . $C
+
+ra=$REMOTE_ADDR; ra=${ra#\[}; ra=${ra%\]}; ra=${ra#::ffff:}   # busybox sends "[::ffff:a.b.c.d]"
+dev=$(ip route get "$ra" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+ok=0; set -f
+for p in $TRUST; do case $dev in $p) ok=1;; esac; done
+set +f
+if [ $ok = 0 ] && [ -n "$dev" ] && [ "$dev" = "$WIFI_IF" ]; then
+  [ "$TRUST_WIFI_CLIENT" = 1 ] && ok=1
+  c=$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)
+  [ -n "$c" ] && [ "$(nmcli -e no -g 802-11-wireless.mode connection show id "$c" 2>/dev/null)" = ap ] && ok=1
+fi
+[ $ok = 1 ] || { echo "refused: requests via '${dev:-unknown}' are not trusted (see TRUST in /etc/onw.conf)"; exit 1; }
+
+h=$HTTP_HOST
+case $h in \[*) h=;; *:*) h=${h%:*};; esac
+if [ -n "$h" ] && ! printf '%s\n' "$h" | grep -Eqx '([0-9]{1,3}\.){3}[0-9]{1,3}'; then
+  hn=$(hostname); okh=0; set -f
+  for p in localhost "$hn" "$hn.*" '*.ts.net' '*.local' $ALLOW_HOSTS; do case $h in $p) okh=1;; esac; done
+  set +f
+  [ $okh = 1 ] || { echo "refused: unexpected Host '$h' (add it to ALLOW_HOSTS in /etc/onw.conf)"; exit 1; }
+fi
+echo "$dev"

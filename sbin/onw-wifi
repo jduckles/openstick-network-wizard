@@ -12,7 +12,8 @@
 # see TUTORIAL.md). The choice survives reboots: it is stored as NetworkManager
 # autoconnect flags and priorities.
 export LC_ALL=C
-[ -r /etc/onw.conf ] && . /etc/onw.conf
+C=/etc/onw.conf
+[ -f $C ] && [ -n "$(find $C -maxdepth 0 -user root ! -perm /022 2>/dev/null)" ] && . $C
 WIFI_IF=${WIFI_IF:-wlan0}
 AP=onw-ap CL=onw-client WAIT=${ONW_WAIT:-45}
 

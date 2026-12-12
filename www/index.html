@@ -408,6 +408,7 @@ $('#reboot').onclick=()=>{if(!confirm('Reboot the stick? It takes about a minute
 // ---- start ----
 (async()=>{
   try{token=(await get({a:'token'})).trim()}catch(e){B('err','Cannot reach the wizard API. <a href="diag.html">Open diagnostics</a>');return}
+  if(token.startsWith('ERR')){B('err',esc(token.slice(4))+' · <a href="diag.html">diagnostics</a>');return}
   tab();await overview();await load();ts();
   const l=await get({a:'log'}).catch(()=>'');           // arrived mid-change (e.g. at a new address)?
   if(/__RUNNING__/.test(l))watch('',/__CONFIRM__/.test(l));   // only if a change is really in progress

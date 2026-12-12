@@ -11,9 +11,10 @@ set -e
 host=$1 mode=$2
 [ -n "$host" ] && [ -n "$mode" ] || { sed -n '3,9s/^# \{0,1\}//p' "$0"; exit 1; }
 ONW_USER=${ONW_USER:-admin}
-if [ -z "$ONW_PASS" ]; then printf 'password for %s@%s: ' "$ONW_USER" "$host"; stty -echo; read -r ONW_PASS; stty echo; echo; fi
+if [ -z "$ONW_PASS" ]; then printf 'password for %s@%s: ' "$ONW_USER" "$host"; stty -echo 2>/dev/null; read -r ONW_PASS; stty echo 2>/dev/null; echo; fi
 api="http://$host/cgi-bin/api"
-c() { curl -fsS --max-time 20 -u "$ONW_USER:$ONW_PASS" "$@"; }
+# Credentials go to curl on stdin (-K -), never on its command line where `ps` shows them.
+c() { printf 'user = "%s:%s"\n' "$ONW_USER" "$(printf %s "$ONW_PASS" | sed 's/[\\"]/\\&/g')" | curl -fsS --max-time 20 -K - "$@"; }
 
 if [ "$mode" = status ]; then c "$api?a=status"; exit; fi
 case $mode in

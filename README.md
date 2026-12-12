@@ -2,7 +2,7 @@
 
 A tiny web UI for setting up the network on [OpenStick](https://github.com/Basistiy/openstick-installer) Debian USB sticks: **LTE**, **Wi-Fi hotspot**, **Wi-Fi client** (with one-click hotspot ⇄ client switching), **USB Ethernet** and **Tailscale exit nodes**. Every setting maps to plain `nmcli` / `tailscale` commands, and the wizard shows you each one as it runs.
 
-Static HTML + one POSIX-shell CGI on `busybox httpd`, about 50 KB in total, with no other dependencies.
+Static HTML + one POSIX-shell CGI on `busybox httpd`, about 60 KB in total. It runs as an unprivileged `onw` user whose powers come from a single polkit rule (manage NetworkManager and ModemManager, reboot). There's no root web server, no sudo, and no shell `eval` of request data. See [TUTORIAL.md §10](TUTORIAL.md#10-security-notes).
 
 ## Install
 
@@ -37,7 +37,8 @@ Update: `git pull && sudo ./install.sh`. Re-running keeps your web password and 
 - **LTE:** APN, PIN, roaming, and *prefer Wi-Fi* vs *prefer LTE* when both are up.
 - **Ethernet:** share internet with the host, static address, or get internet from the host.
 - **Tailscale:** pick an exit node (your own or Mullvad), suggest the best one, allow LAN access, or offer the stick as an exit node.
-- **Auto-revert (as in OpenWrt LuCI):** a change that cuts you off undoes itself after 60 s unless you confirm it.
+- **Auto-revert (as in OpenWrt LuCI):** a change that cuts you off undoes itself after 60 s unless you confirm it. Failed changes always undo themselves.
+- **Who can reach it:** only USB, your tailnet, and the stick's own hotspot by default, never LTE or a Wi-Fi network the stick has joined.
 
 Command-line helpers:
 
