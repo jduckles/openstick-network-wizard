@@ -284,6 +284,7 @@ async function watch(hint,safe){
       if(/https:\/\/login\.tailscale/.test(lt))$('#b-det').open=true;const now=+(t.match(/__NOW__ (\d+)/)||[])[1];
       const c=t.match(/__CONFIRM__ (\d+)/);if(c){deadline=+c[1];skew=Date.now()/1000-now}
       const d=t.match(/__DONE__ (\d+)/);
+      if(!d&&!/__RUNNING__/.test(t)&&n>=2){busy=false;$('#banner').style.display='none';return}
       if(d){busy=false;
         if(/__REVERTED__/.test(t))B('warn','Change reverted: previous settings restored.',{x:true});
         else if(d[1]=='0'){B('','Applied ✓');setTimeout(()=>$('#banner').style.display='none',4000)}
@@ -399,7 +400,7 @@ F('ts').addEventListener('change',e=>{const f=F('ts').elements;if(e.target.name=
 
 // ---- system ----
 async function system(){$('#status').textContent=await get({a:'status'}).catch(()=>'unreachable');
-  const l=await get({a:'log'}).catch(()=>'');$('#lastlog').textContent=l.replace(/^__NOW__.*$/m,'').trim()||'none';
+  const l=await get({a:'log'}).catch(()=>'');$('#lastlog').textContent=l.replace(/^__(NOW|RUNNING)__.*$/gm,'').trim()||'none';
   $('#sysinfo').textContent=`${O.host||''} · up ${dur(O.uptime)}`+(O.dry=='1'?' · DRY RUN mode (no changes are made)':'')}
 $('#refresh').onclick=system;
 $('#reboot').onclick=()=>{if(!confirm('Reboot the stick? It takes about a minute to come back.'))return;const f=document.createElement('form');f.dataset.a='reboot';apply(f)};
@@ -409,7 +410,7 @@ $('#reboot').onclick=()=>{if(!confirm('Reboot the stick? It takes about a minute
   try{token=(await get({a:'token'})).trim()}catch(e){B('err','Cannot reach the wizard API. <a href="diag.html">Open diagnostics</a>');return}
   tab();await overview();await load();ts();
   const l=await get({a:'log'}).catch(()=>'');           // arrived mid-change (e.g. at a new address)?
-  if(l&&/__\w+__/.test(l)&&!/__DONE__/.test(l))watch('',/__CONFIRM__/.test(l));
+  if(/__RUNNING__/.test(l))watch('',/__CONFIRM__/.test(l));   // only if a change is really in progress
   setInterval(()=>{if(!document.hidden&&!busy&&/overview|lte|^$/.test(location.hash.slice(1)))overview()},5000);
 })();
 </script></body></html>

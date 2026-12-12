@@ -282,7 +282,8 @@ case $REQUEST_METHOD:$(f a) in
   GET:token)  hdr; echo "$TOKEN";;
   GET:status) status;;
   GET:get)    get;;
-  GET:log)    hdr; cat "$LOG" 2>/dev/null; echo "__NOW__ $(date +%s)";;
+  GET:log)    hdr; cat "$LOG" 2>/dev/null; echo "__NOW__ $(date +%s)"
+              [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null && echo "__RUNNING__";;
   GET:overview) overview;;
   GET:appsk)  hdr; gets onw-ap 802-11-wireless-security.psk;;
   GET:ts)     ts_json;;
