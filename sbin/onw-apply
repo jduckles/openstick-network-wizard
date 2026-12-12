@@ -1,0 +1,62 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# onw-apply SCRIPT [SAFE] — run a configurator change script in the background.
+# With SAFE=1 (LuCI-style "apply, check, roll back") it snapshots the
+# NetworkManager profiles first. Then:
+#   - if the change fails, the snapshot is restored at once;
+#   - if it succeeds, it waits ONW_CONFIRM seconds (default 60) for the web UI
+#     to confirm (touch /run/onw/confirmed), otherwise restores the snapshot.
+# Output goes to stdout (the CGI points it at /run/onw/log). Marker lines:
+#   __RESULT__ rc · __CONFIRM__ deadline-epoch · __KEPT__ · __REVERTED__ · __DONE__ rc
+export LC_ALL=C
+RUN=/run/onw NMDIR=/etc/NetworkManager/system-connections
+[ -r /etc/onw.conf ] && . /etc/onw.conf
+script=$1 safe=${2:-0} wait=${ONW_CONFIRM:-60}
+
+echo $$ > "$RUN/pid"
+rm -f "$RUN/confirmed"
+custom=0; [ -f "$RUN/revert.sh" ] && custom=1   # change brings its own undo script
+if [ "$safe" = 1 ] && [ $custom = 0 ]; then
+  tar czf "$RUN/snap.tgz" -C "${NMDIR%/*}" "${NMDIR##*/}"
+  nmcli -t -f UUID connection show --active > "$RUN/snap.active"
+  echo "$(nmcli radio wifi) $(nmcli radio wwan)" > "$RUN/snap.radio"
+fi
+sleep 1                      # let the HTTP reply reach the browser first
+sh "$script"; rc=$?
+rm -f "$script"
+echo "__RESULT__ $rc"
+
+if [ "$safe" = 1 ]; then
+  if [ "$rc" = 0 ]; then
+    echo "__CONFIRM__ $(( $(date +%s) + wait ))"
+    i=0
+    while [ $i -lt "$wait" ] && [ ! -e "$RUN/confirmed" ]; do sleep 1; i=$((i+1)); done
+  fi
+  if [ -e "$RUN/confirmed" ]; then
+    echo "__KEPT__"
+  else
+    [ "$rc" = 0 ] && echo "No confirmation, so restoring the previous settings…" \
+                  || echo "The change failed, so restoring the previous settings…"
+    if [ $custom = 1 ]; then sh "$RUN/revert.sh"; else
+    rm -f "$NMDIR"/*
+    tar xzf "$RUN/snap.tgz" -C "${NMDIR%/*}"
+    echo "+ nmcli connection reload"; nmcli connection reload
+    read -r w g < "$RUN/snap.radio"
+    [ "$w" = enabled ] && nmcli radio wifi on || nmcli radio wifi off
+    [ "$g" = enabled ] && nmcli radio wwan on || nmcli radio wwan off
+    # Re-activate what was up before (only profiles stored on disk; skips lo, tun, etc.).
+    while read -r u; do
+      grep -qs "^uuid=$u" "$NMDIR"/* || continue
+      echo "+ nmcli connection up uuid $u"
+      nmcli --wait 45 connection up uuid "$u" >/dev/null 2>&1 &
+    done < "$RUN/snap.active"
+    wait
+    fi
+    echo "__REVERTED__"
+    rc=3
+  fi
+  rm -f "$RUN"/snap.*
+fi
+rm -f "$RUN/revert.sh"
+echo "__DONE__ $rc"
+rm -f "$RUN/pid"

@@ -1,0 +1,87 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# onw-wifi — switch OpenStick Wi-Fi between hotspot (AP) and client mode.
+#
+#   onw-wifi ap                    start the hotspot (profile onw-ap)
+#   onw-wifi client [--no-fallback] join a network (profile onw-client);
+#                                  falls back to the hotspot if that fails
+#   onw-wifi off                   turn the Wi-Fi radio off
+#   onw-wifi status                show the current mode
+#
+# The profiles themselves are created by the web configurator (or by hand,
+# see TUTORIAL.md). The choice survives reboots: it is stored as NetworkManager
+# autoconnect flags and priorities.
+export LC_ALL=C
+[ -r /etc/onw.conf ] && . /etc/onw.conf
+WIFI_IF=${WIFI_IF:-wlan0}
+AP=onw-ap CL=onw-client WAIT=${ONW_WAIT:-45}
+
+x()      { echo "+ nmcli $*"; nmcli "$@"; }
+exists() { nmcli -t -f NAME connection show 2>/dev/null | grep -qx "$1"; }
+die()    { echo "onw-wifi: $*" >&2; exit 1; }
+
+# Stop any other Wi-Fi profiles (e.g. the image's stock "Openstick" fallback AP)
+# from fighting ours for wlan0.
+quiet_others() {
+  nmcli -t -f UUID,TYPE,NAME connection show 2>/dev/null |
+  while IFS=: read -r u t n; do
+    case $t in 802-11-wireless|wifi) ;; *) continue;; esac
+    case $n in onw-*) continue;; esac
+    echo "+ nmcli connection modify uuid $u connection.autoconnect no   # $n"
+    nmcli connection modify uuid "$u" connection.autoconnect no >/dev/null 2>&1
+  done
+}
+
+case $1 in
+ap)
+  exists $AP || die "no hotspot profile ($AP) yet; save one in the configurator first"
+  x radio wifi on
+  quiet_others
+  exists $CL && x connection modify $CL connection.autoconnect no
+  x connection modify $AP connection.autoconnect yes connection.autoconnect-priority 0
+  x --wait "$WAIT" connection up $AP || exit 1
+  echo "mode: hotspot"
+  ;;
+client)
+  exists $CL || die "no client profile ($CL) yet; save one in the configurator first"
+  fallback=1; [ "$2" = --no-fallback ] && fallback=0
+  x radio wifi on
+  quiet_others
+  # Client gets the higher priority; with fallback on, NM also starts the
+  # hotspot by itself at boot when the client network is out of range.
+  x connection modify $CL connection.autoconnect yes connection.autoconnect-priority 20
+  if exists $AP; then
+    if [ $fallback = 1 ]; then x connection modify $AP connection.autoconnect yes connection.autoconnect-priority 0
+    else x connection modify $AP connection.autoconnect no; fi
+  fi
+  if x --wait "$WAIT" connection up $CL; then
+    echo "mode: client"
+  else
+    echo "client connection failed"
+    if [ $fallback = 1 ] && exists $AP; then
+      echo "falling back to hotspot"
+      x --wait "$WAIT" connection up $AP
+    fi
+    exit 2
+  fi
+  ;;
+off)
+  x radio wifi off
+  echo "mode: off"
+  ;;
+status|"")
+  radio=$(nmcli radio wifi 2>/dev/null)
+  conn=$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)
+  case $conn in
+    $AP) mode=hotspot;; $CL) mode=client;; "") mode=none;; *) mode="other ($conn)";;
+  esac
+  [ "$radio" = disabled ] && mode=off
+  echo "mode:   $mode"
+  echo "radio:  $radio"
+  for c in $AP $CL; do
+    exists $c && echo "$c: autoconnect=$(nmcli -e no -g connection.autoconnect connection show id $c) priority=$(nmcli -e no -g connection.autoconnect-priority connection show id $c)"
+  done
+  ip -br addr show "$WIFI_IF" 2>/dev/null
+  ;;
+*) sed -n '3,10s/^# \{0,1\}//p' "$0"; exit 1;;
+esac

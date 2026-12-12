@@ -1,0 +1,37 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# onw-switch — flip an OpenStick's Wi-Fi mode from another machine via the
+# configurator API (works over USB, the hotspot, or your tailnet).
+#
+#   onw-switch HOST ap|client|client-nofallback|off|status
+#   ONW_USER=admin ONW_PASS=secret onw-switch openstick client
+#
+# HOST is anything curl can reach: 192.168.5.1, openstick (MagicDNS), 100.x.y.z:8080
+set -e
+host=$1 mode=$2
+[ -n "$host" ] && [ -n "$mode" ] || { sed -n '3,9s/^# \{0,1\}//p' "$0"; exit 1; }
+ONW_USER=${ONW_USER:-admin}
+if [ -z "$ONW_PASS" ]; then printf 'password for %s@%s: ' "$ONW_USER" "$host"; stty -echo; read -r ONW_PASS; stty echo; echo; fi
+api="http://$host/cgi-bin/api"
+c() { curl -fsS --max-time 20 -u "$ONW_USER:$ONW_PASS" "$@"; }
+
+if [ "$mode" = status ]; then c "$api?a=status"; exit; fi
+case $mode in
+  ap|off) body="mode=$mode";;
+  client) body="mode=client&fallback=1";;
+  client-nofallback) body="mode=client";;
+  *) echo "mode must be ap, client, client-nofallback, off or status"; exit 1;;
+esac
+token=$(c "$api?a=token" | tail -n1)
+reply=$(c --data "a=wifi_mode&$body&t=$token" "$api")
+echo "$reply"
+case $reply in OK*) ;; *) exit 1;; esac
+
+# Follow the log until the change finishes (or the link drops).
+i=0
+while [ $i -lt 60 ]; do
+  sleep 2; i=$((i+1))
+  log=$(c "$api?a=log" 2>/dev/null) || { echo "(lost contact; normal if you reach the stick over the Wi-Fi you just switched)"; exit 0; }
+  case $log in *__DONE__*) printf '%s\n' "$log"; case $log in *"__DONE__ 0"*) exit 0;; *) exit 2;; esac;; esac
+done
+echo "timed out waiting for the change to finish"; exit 3

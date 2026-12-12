@@ -1,0 +1,304 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# OpenStick Network Wizard API: a POSIX sh CGI for busybox httpd.
+# GET  ?a=token|overview|status|get|scan|log|appsk
+# GET  ?a=ts|ts_suggest
+# POST a=wifi_ap|wifi_client|wifi_mode|lte|eth|ts|ts_login|reboot|confirm  (+ t=<token>, safe=1)
+# Every change is written to a small shell script of nmcli calls that runs in
+# the background, so a change that cuts off your own link still finishes.
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WIFI_IF=wlan0 ETH_IF=usb0 RUN=/run/onw DRYRUN=0
+[ -r /etc/onw.conf ] && . /etc/onw.conf
+umask 077; mkdir -p "$RUN"
+LOG=$RUN/log PIDF=$RUN/pid SCRIPT=$RUN/apply.sh
+
+hdr() { printf 'Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r\n'; }
+die() { hdr; echo "ERR $*"; exit 0; }
+
+# Only answer clients reached through a local interface (USB, Wi-Fi,
+# tailscale0...), never through the LTE uplink itself.
+ra=${REMOTE_ADDR#::ffff:}
+dev=$(ip route get "$ra" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+case $dev in ""|wwan*|rmnet*|ppp*|qmimux*) die "refused: not a local interface";; esac
+
+# Per-boot CSRF token. Another website can't read it, so it can't post changes.
+[ -s "$RUN/token" ] || head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$RUN/token"
+TOKEN=$(cat "$RUN/token")
+
+if [ "$REQUEST_METHOD" = POST ]; then
+  n=${CONTENT_LENGTH:-0}; case $n in ""|*[!0-9]*) n=0;; esac
+  [ "$n" -le 8192 ] || die "request too large"
+  BODY=$(head -c "$n")
+else
+  BODY=$QUERY_STRING
+fi
+# URL-decode to key=value lines; drop any field that decodes to control chars.
+DEC=$(printf '%s' "$BODY" | awk 'BEGIN{RS="&";for(i=0;i<256;i++){H[sprintf("%02X",i)]=i}}
+{ sub(/\n$/,""); s=$0; gsub(/\+/," ",s); e=index(s,"="); if(!e) next
+  k=substr(s,1,e-1); v=substr(s,e+1); o=""; bad=0
+  while((p=index(v,"%"))>0){ h=toupper(substr(v,p+1,2))
+    if(h in H){c=H[h]; if(c<32||c==127)bad=1; o=o substr(v,1,p-1) sprintf("%c",c); v=substr(v,p+3)}
+    else {o=o substr(v,1,p); v=substr(v,p+1)} }
+  if(!bad && k ~ /^[a-z_]+$/) print k "=" o v }')
+f() { printf '%s\n' "$DEC" | sed -n "s/^$1=//p" | head -n1; }
+is() { printf '%s\n' "$1" | grep -Eqx -e "$2"; }
+
+IP='([0-9]{1,3}\.){3}[0-9]{1,3}'; CIDR="$IP/([0-9]|[12][0-9]|3[0-2])"
+
+# ---- building the apply script -------------------------------------------
+q() { # shell-quote one argument (only when needed)
+  if is "$1" '[A-Za-z0-9._/:=@%+,-]+'; then printf '%s' "$1"
+  else printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; fi; }
+new() { printf '#!/bin/sh\nexport LC_ALL=C PATH=%s\n' "$PATH" > "$SCRIPT"; rm -f "$RUN/revert.sh"; }
+# rev argv... : add a command to a custom revert script (used instead of the NM snapshot)
+rev() { [ -f "$RUN/revert.sh" ] || printf '#!/bin/sh\nexport PATH=%s\n' "$PATH" > "$RUN/revert.sh"
+  l=; for a; do l="$l $(q "$a")"; done; printf 'echo %s\n%s\n' "$(q "+$l")" "${l# }" >> "$RUN/revert.sh"; }
+cmd() { # cmd run|try argv... : echoes the command (secrets masked), then runs it
+  m=$1; shift; real= shown= prev=
+  for a; do
+    qa=$(q "$a"); real="$real $qa"
+    case $prev in *.psk|*.password|*.pin) qa="'********'";; esac
+    shown="$shown $qa"; prev=$a
+  done
+  if [ "$m" = try ]; then s=' >/dev/null 2>&1 || true'; else s=' || exit $?'; fi
+  printf 'echo %s\n%s%s\n' "$(q "\$$shown")" "${real# }" "$s" >> "$SCRIPT"
+}
+run() { cmd run "$@"; }
+try() { cmd try "$@"; }
+start() {
+  if [ "$DRYRUN" = 1 ]; then hdr; echo "OK dry run, nothing executed:"; grep '^echo ' "$SCRIPT" | sh; exit 0; fi
+  if [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then die "another change is still running"; fi
+  safe=0; [ "$(f safe)" = 1 ] && safe=1
+  : > "$LOG"
+  setsid onw-apply "$SCRIPT" "$safe" </dev/null >>"$LOG" 2>&1 &
+  hdr; echo "OK applying"; exit 0
+}
+getp() { nmcli -e no -g "$2" connection show id "$1" 2>/dev/null; }        # profile property
+gets() { nmcli -s -e no -g "$2" connection show id "$1" 2>/dev/null; }     # with secrets
+others() { # others gsm|eth IFACE : UUIDs of non-onw profiles of that kind
+  nmcli -t -f UUID,TYPE,NAME connection show 2>/dev/null | while IFS=: read -r u t n; do
+    case $n in onw-*) continue;; esac
+    case $1:$t in
+      gsm:gsm) echo "$u";;
+      eth:802-3-ethernet|eth:ethernet)
+        [ "$(nmcli -e no -g connection.interface-name connection show uuid "$u")" = "$2" ] && echo "$u";;
+    esac
+  done
+}
+need_ssid() { is "$1" '.{1,32}' && [ "$(printf %s "$1" | wc -c)" -le 32 ] || die "SSID must be 1-32 bytes"; }
+need_psk()  { is "$1" '[ -~]{8,63}|[0-9A-Fa-f]{64}' || die "password must be 8-63 printable ASCII characters"; }
+
+# ---- actions -------------------------------------------------------------
+wifi_profile() { # $1 = ap|client
+  kind=$1 name=onw-$1; ssid=$(f ssid); sec=$(f sec); psk=$(f psk); hidden=$(f hidden)
+  need_ssid "$ssid"
+  case $sec in wpa2|open) ;; *) die "security must be wpa2 or open";; esac
+  if [ "$sec" = wpa2 ]; then
+    [ -n "$psk" ] || psk=$(gets "$name" 802-11-wireless-security.psk)
+    [ -n "$psk" ] || die "password required"
+    need_psk "$psk"
+  fi
+  ac=$(getp "$name" connection.autoconnect); [ "$ac" = yes ] || ac=no
+  prio=$(getp "$name" connection.autoconnect-priority); is "$prio" '-?[0-9]+' || prio=0
+  active=$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)
+  set -- nmcli connection add type wifi ifname "$WIFI_IF" con-name "$name" \
+    connection.autoconnect "$ac" connection.autoconnect-priority "$prio" 802-11-wireless.ssid "$ssid"
+  if [ "$name" = onw-ap ]; then
+    ch=$(f ch); ip=$(f ip); [ -n "$ip" ] || ip=192.168.4.1/24
+    is "$ch" '[1-9]|1[0-3]' || die "channel must be 1-13"
+    is "$ip" "$CIDR" || die "bad hotspot address (use e.g. 192.168.4.1/24)"
+    set -- "$@" 802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel "$ch" \
+      ipv4.method shared ipv4.addresses "$ip" ipv6.method ignore
+  else
+    set -- "$@" 802-11-wireless.mode infrastructure ipv4.method auto ipv6.method auto
+  fi
+  [ "$hidden" = 1 ] && set -- "$@" 802-11-wireless.hidden yes
+  if [ "$sec" = wpa2 ]; then
+    set -- "$@" 802-11-wireless-security.key-mgmt wpa-psk
+    [ "$name" = onw-ap ] && set -- "$@" 802-11-wireless-security.proto rsn \
+      802-11-wireless-security.pairwise ccmp 802-11-wireless-security.group ccmp 802-11-wireless-security.pmf disable
+    set -- "$@" 802-11-wireless-security.psk "$psk"
+  fi
+  new
+  try nmcli connection delete id "$name"
+  run "$@"
+  if [ "$(f activate)" = 1 ]; then run onw-wifi "$kind"
+  elif [ "$active" = "$name" ]; then run nmcli --wait 30 connection up id "$name"; fi
+  start
+}
+
+wifi_mode() {
+  mode=$(f mode); new
+  case $mode in
+    ap|off) run onw-wifi "$mode";;
+    client) if [ "$(f fallback)" = 1 ]; then run onw-wifi client; else run onw-wifi client --no-fallback; fi;;
+    *) die "mode must be ap, client or off";;
+  esac
+  start
+}
+
+lte() {
+  new
+  if [ "$(f enabled)" != 1 ]; then
+    try nmcli connection down id onw-lte
+    run nmcli radio wwan off
+    start
+  fi
+  apn=$(f apn); user=$(f user); pass=$(f pass); pin=$(f pin)
+  [ -z "$apn" ] || is "$apn" '[A-Za-z0-9._-]{1,62}' || die "bad APN"
+  is "$user" '[ -~]{0,64}' || die "bad username"
+  [ -n "$user" ] && [ -z "$pass" ] && pass=$(gets onw-lte gsm.password)
+  is "$pass" '[ -~]{0,64}' || die "bad password"
+  [ -z "$pin" ] || is "$pin" '[0-9]{4,8}' || die "PIN must be 4-8 digits"
+  set -- nmcli connection add type gsm ifname '*' con-name onw-lte connection.autoconnect yes \
+    connection.autoconnect-retries 0
+  if [ -n "$apn" ]; then set -- "$@" gsm.apn "$apn"; else set -- "$@" gsm.auto-config yes; fi
+  [ -n "$user" ] && set -- "$@" gsm.username "$user"
+  [ -n "$pass" ] && set -- "$@" gsm.password "$pass"
+  [ -n "$pin" ]  && set -- "$@" gsm.pin "$pin"
+  if [ "$(f roam)" = 1 ]; then set -- "$@" gsm.home-only no; else set -- "$@" gsm.home-only yes; fi
+  if [ "$(f ipv6)" = 1 ]; then set -- "$@" ipv6.method auto; else set -- "$@" ipv6.method ignore; fi
+  # Uplink preference: lower route metric wins. NM defaults are Wi-Fi 600, mobile broadband 700.
+  if [ "$(f prio)" = lte ]; then set -- "$@" ipv4.route-metric 50 ipv6.route-metric 50
+  else set -- "$@" ipv4.route-metric 700 ipv6.route-metric 700; fi
+  run nmcli radio wwan on
+  try nmcli connection delete id onw-lte
+  for u in $(others gsm); do try nmcli connection modify uuid "$u" connection.autoconnect no; done
+  run "$@"
+  run nmcli --wait 90 connection up id onw-lte
+  start
+}
+
+eth() {
+  ifn=$(f ifname); [ -n "$ifn" ] || ifn=$ETH_IF
+  is "$ifn" '[A-Za-z0-9_.-]{1,15}' || die "bad interface name"
+  mode=$(f mode); ip=$(f ip); gw=$(f gw); dns=$(f dns)
+  set -- nmcli connection add type ethernet ifname "$ifn" con-name onw-eth connection.autoconnect yes
+  case $mode in
+    shared) is "$ip" "$CIDR" || die "address must look like 192.168.5.1/24"
+            set -- "$@" ipv4.method shared ipv4.addresses "$ip" ipv6.method ignore;;
+    static) is "$ip" "$CIDR" || die "address must look like 192.168.5.1/24"
+            set -- "$@" ipv4.method manual ipv4.addresses "$ip" ipv6.method ignore
+            if [ -n "$gw" ]; then is "$gw" "$IP" || die "bad gateway"; set -- "$@" ipv4.gateway "$gw"; fi
+            if [ -n "$dns" ]; then is "$dns" "$IP(,$IP)*" || die "bad DNS list"; set -- "$@" ipv4.dns "$dns"; fi;;
+    dhcp)   set -- "$@" ipv4.method auto ipv6.method auto;;
+    *) die "mode must be shared, static or dhcp";;
+  esac
+  new
+  try nmcli connection delete id onw-eth
+  for u in $(others eth "$ifn"); do try nmcli connection modify uuid "$u" connection.autoconnect no; done
+  run "$@"
+  run nmcli --wait 30 connection up id onw-eth
+  start
+}
+
+status() {
+  hdr
+  echo "## Wi-Fi"; onw-wifi status 2>&1
+  echo; echo "## Devices"; nmcli -f DEVICE,TYPE,STATE,CONNECTION device status 2>&1
+  echo; echo "## Addresses"; ip -br -4 addr 2>&1
+  echo; echo "## Routes"; ip route 2>&1
+  if command -v mmcli >/dev/null; then
+    echo; echo "## Modem"
+    mmcli -m any 2>&1 | grep -Ei ' (model|state|power state|access tech|signal quality|operator name|registration): ' | sed 's/^ *|* *//'
+  fi
+}
+
+get() { # current settings for the forms (secrets are never sent back)
+  hdr
+  echo "via=$dev"
+  echo "wifi_mode=$(onw-wifi status 2>/dev/null | sed -n 's/^mode: *//p')"
+  for c in onw-ap onw-client onw-lte onw-eth; do
+    nmcli -e no -t connection show id "$c" 2>/dev/null |
+      sed -n "s/^\([^:]*\):/$c.\1=/p" | grep -E '\.(ssid|channel|hidden|key-mgmt|apn|username|home-only|addresses|method|gateway|dns|interface-name|autoconnect-priority|route-metric)='
+  done
+  echo "lte_radio=$(nmcli radio wwan 2>/dev/null)"
+}
+
+ts_json() { # tailscale status + prefs as one JSON document (parsed by the browser)
+  printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+  if ! command -v tailscale >/dev/null; then echo '{"installed":false}'; return; fi
+  st=$(tailscale status --json 2>/dev/null); pr=$(tailscale debug prefs 2>/dev/null)
+  printf '{"installed":true,"status":%s,"prefs":%s}\n' "${st:-null}" "${pr:-null}"
+}
+
+ts_set() {
+  command -v tailscale >/dev/null || die "tailscale is not installed"
+  node=$(f node); pn=$(f prev_node)
+  for v in "$node" "$pn"; do is "$v" '[A-Za-z0-9._:-]{0,253}' || die "bad exit node name"; done
+  b() { if [ "$1" = 1 ]; then echo true; else echo false; fi; }
+  [ -n "$node" ] && [ "$(f adv)" = 1 ] && die "can't use an exit node and offer one at the same time"
+  new
+  run tailscale set "--exit-node=$node" "--exit-node-allow-lan-access=$(b "$(f lan)")" "--advertise-exit-node=$(b "$(f adv)")"
+  rev tailscale set "--exit-node=$pn" "--exit-node-allow-lan-access=$(b "$(f prev_lan)")" "--advertise-exit-node=$(b "$(f prev_adv)")"
+  start
+}
+
+overview() { # live dashboard data, key=value lines
+  hdr
+  echo "now=$(date +%s)"
+  echo "via=$dev"
+  echo "host=$(hostname)"
+  echo "uptime=$(cut -d' ' -f1 /proc/uptime)"
+  echo "uplink=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)"
+  echo "dry=$DRYRUN"
+  onw-wifi status 2>/dev/null | sed -n 's/^mode: */wifi_mode=/p'
+  echo "wifi_conn=$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)"
+  echo "wifi_ssid=$(nmcli -e no -g 802-11-wireless.ssid connection show id "$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)" 2>/dev/null)"
+  echo "wifi_ip=$(ip -4 -o addr show "$WIFI_IF" 2>/dev/null | awk '{print $4; exit}')"
+  echo "eth_ip=$(ip -4 -o addr show "$ETH_IF" 2>/dev/null | awk '{print $4; exit}')"
+  echo "eth_method=$(nmcli -e no -g ipv4.method connection show id onw-eth 2>/dev/null)"
+  echo "ts_ip=$(ip -4 -o addr show tailscale0 2>/dev/null | awk '{print $4; exit}')"
+  if command -v mmcli >/dev/null; then
+    mmcli -m any -K 2>/dev/null | sed -n \
+      -e 's/^modem\.generic\.state  *: /lte_state=/p' \
+      -e 's/^modem\.generic\.signal-quality\.value  *: /lte_signal=/p' \
+      -e 's/^modem\.generic\.access-technologies\.value\[1\]  *: /lte_tech=/p' \
+      -e 's/^modem\.3gpp\.operator-name  *: /lte_operator=/p' \
+      -e 's/^modem\.3gpp\.registration-state  *: /lte_reg=/p'
+  fi
+  gsm=$(nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2=="gsm"{print $1; exit}')
+  wif=$( [ -n "$gsm" ] && nmcli -e no -g GENERAL.IP-IFACE device show "$gsm" 2>/dev/null)
+  if [ -n "$wif" ] && [ -r "/sys/class/net/$wif/statistics/rx_bytes" ]; then
+    echo "lte_if=$wif"
+    echo "lte_ip=$(ip -4 -o addr show "$wif" | awk '{print $4; exit}')"
+    echo "lte_rx=$(cat /sys/class/net/$wif/statistics/rx_bytes)"
+    echo "lte_tx=$(cat /sys/class/net/$wif/statistics/tx_bytes)"
+  fi
+  # DHCP clients of NM's shared-mode dnsmasq (hotspot and USB)
+  now=$(date +%s)
+  for lf in /var/lib/NetworkManager/dnsmasq-*.leases; do
+    [ -r "$lf" ] || continue
+    ifn=${lf##*/dnsmasq-}; ifn=${ifn%.leases}
+    while read -r exp mac ip name _; do
+      [ "$exp" = 0 ] || [ "$exp" -gt "$now" ] 2>/dev/null || continue
+      st=$(ip neigh show "$ip" dev "$ifn" 2>/dev/null | awk '{print $NF; exit}')
+      echo "client=$ifn $ip $mac ${st:-?} $name"
+    done < "$lf"
+  done
+}
+
+case $REQUEST_METHOD:$(f a) in
+  GET:token)  hdr; echo "$TOKEN";;
+  GET:status) status;;
+  GET:get)    get;;
+  GET:log)    hdr; cat "$LOG" 2>/dev/null; echo "__NOW__ $(date +%s)";;
+  GET:overview) overview;;
+  GET:appsk)  hdr; gets onw-ap 802-11-wireless-security.psk;;
+  GET:ts)     ts_json;;
+  GET:ts_suggest) hdr; tailscale exit-node suggest 2>&1;;
+  GET:scan)   hdr; nmcli -e no -t -f SIGNAL,CHAN,SECURITY,SSID device wifi list --rescan yes 2>&1;;
+  POST:*)
+    [ "$(f t)" = "$TOKEN" ] || die "bad token, reload the page"
+    case $(f a) in
+      ts) ts_set;;
+      ts_login) command -v tailscale >/dev/null || die "tailscale is not installed"
+                new; run tailscale login --timeout=180s; start;;
+      wifi_ap) wifi_profile ap;; wifi_client) wifi_profile client;; wifi_mode) wifi_mode;;
+      lte) lte;; eth) eth;;
+      reboot) new; run systemctl reboot; start;;
+      confirm) touch "$RUN/confirmed"; hdr; echo "OK kept";;
+      *) die "unknown action";;
+    esac;;
+  *) die "unknown action";;
+esac

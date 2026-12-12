@@ -1,0 +1,414 @@
+<!doctype html>
+<!-- openstick-network-wizard · SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenStick Network Wizard</title>
+<style>
+:root{--bg:#f4f4f1;--fg:#1d1d1b;--mut:#6b6b66;--card:#fff;--line:#deded8;--acc:#1f6f5c;--accbg:#e3f0ec;--warn:#9a5b00;--warnbg:#fbf0dc;--err:#b3261e;--errbg:#fbe4e2}
+@media(prefers-color-scheme:dark){:root{--bg:#141413;--fg:#ecece8;--mut:#9a9a93;--card:#1e1e1c;--line:#33332f;--acc:#5cc3a6;--accbg:#1c2f29;--warn:#f0b25a;--warnbg:#2f2516;--err:#ff8a80;--errbg:#3a1f1d}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:820px;margin:auto;padding:0 16px 40px}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:16px 0 10px}
+header h1{font-size:20px;margin:0 6px 0 0}.host{color:var(--mut);font-size:14px}
+.chip{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+.chip.on{color:var(--acc);border-color:var(--acc)}.chip.warn{color:var(--warn);border-color:var(--warn)}
+nav{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
+nav a{padding:9px 14px;color:var(--mut);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+nav a.cur{color:var(--fg);border-color:var(--acc);font-weight:600}nav a.dirty::after{content:" •";color:var(--warn)}
+.tab{display:none}.tab.cur{display:block}
+section,.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 12px;display:flex;align-items:center;gap:8px}h2 .sp{flex:1}h2 button{font-size:14px;font-weight:500;padding:6px 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-bottom:14px}
+.grid .card{margin:0}.k{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.big{font-size:20px;font-weight:600;margin:4px 0;display:flex;align-items:center;gap:8px}.sub{font-size:13px;color:var(--mut)}
+label{display:block;margin:10px 0 3px;font-size:13px;color:var(--mut)}
+input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+input:focus,select:focus{outline:2px solid var(--acc);outline-offset:-1px}
+input[type=checkbox],input[type=radio]{width:auto;margin:0 7px 0 0}
+.chk{display:flex;align-items:center;color:var(--fg);font-size:14px;margin:8px 0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.pw{display:flex;gap:4px}.pw input{flex:1}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg label{flex:1;margin:0;text-align:center;padding:9px;cursor:pointer;color:var(--fg)}
+.seg input{display:none}.seg label:has(input:checked){background:var(--accbg);color:var(--acc);font-weight:600}
+button{padding:8px 14px;border:0;border-radius:6px;background:var(--acc);color:#fff;font:inherit;cursor:pointer}
+button.ghost,.pw button{background:none;color:var(--acc);border:1px solid var(--line)}.pw button{padding:6px 9px;font-size:13px;white-space:nowrap}
+button:disabled{opacity:.5;cursor:default}.acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}
+form.dirty .save::after{content:" •"}
+.note{font-size:13px;padding:8px 10px;border-radius:6px;margin:10px 0 0;background:var(--warnbg);color:var(--warn)}
+.hint{font-size:13px;color:var(--mut);margin:6px 0 0}
+pre{margin:0;white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;max-height:340px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:6px 8px;border-top:1px solid var(--line)}th{font-weight:500;color:var(--mut);font-size:12px;border:0}
+.mono{font-family:ui-monospace,monospace;font-size:12px}
+#banner{position:sticky;top:0;z-index:5;display:none;margin:0 -16px 14px;padding:12px 16px;background:var(--accbg);border-bottom:1px solid var(--acc)}
+#banner.warn{background:var(--warnbg);border-color:var(--warn)}#banner.err{background:var(--errbg);border-color:var(--err)}
+#banner .msg{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:500}#banner .msg span{flex:1}
+#banner details{margin-top:8px}#banner summary{cursor:pointer;font-size:13px;color:var(--mut)}
+.nets{border:1px solid var(--line);border-radius:8px;max-height:330px;overflow:auto}
+.net{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;border-top:1px solid var(--line)}
+.net:first-child{border:0}.net:hover{background:var(--bg)}.net.sel{background:var(--accbg)}.net.no{color:var(--mut);cursor:not-allowed}.net.no:hover{background:none}
+.net b{font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.net .tag{font-size:11px;color:var(--mut);white-space:nowrap}
+.net .tag.on{color:var(--acc);font-weight:600}
+svg.bars{flex:none}svg.bars rect{fill:var(--line)}svg.bars rect.f{fill:var(--acc)}
+.exits{max-height:420px}.exits .net{gap:10px}.exits .flag{font-size:18px;width:22px;text-align:center}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}.dot.on{background:var(--acc)}
+.grp{padding:6px 12px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);background:var(--bg);border-top:1px solid var(--line)}
+.net input[type=radio]{margin:0}label.net{margin:0;color:var(--fg);font-size:15px}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);padding:20px;max-width:340px;text-align:center}
+dialog::backdrop{background:#0006}#qrsvg{background:#fff;padding:12px;border-radius:8px;width:240px;height:240px}
+@media(max-width:560px){.row{grid-template-columns:1fr}}
+</style></head><body><main>
+<header><h1>OpenStick</h1><span class="host" id="host"></span><span style="flex:1"></span>
+ <span class="chip" id="c-up">…</span><span class="chip" id="c-wifi">…</span><span class="chip on" id="c-ts" hidden></span><span class="chip" id="c-via" title="How you're connected to the stick"></span></header>
+<nav id="nav"><a href="#overview">Overview</a><a href="#wifi">Wi-Fi</a><a href="#lte">LTE</a><a href="#eth">Ethernet</a><a href="#ts">Tailscale</a><a href="#system">System</a></nav>
+<div id="banner"><div class="msg"><span id="b-msg"></span><button id="b-keep" hidden>Keep settings</button><button class="ghost" id="b-x" hidden>Dismiss</button></div>
+ <details id="b-det"><summary>Commands</summary><pre id="b-log"></pre></details></div>
+
+<div class="tab" id="t-overview">
+ <div class="grid">
+  <div class="card"><div class="k">Internet</div><div class="big" id="o-up">–</div><div class="sub" id="o-up2"></div></div>
+  <div class="card"><div class="k">LTE</div><div class="big" id="o-lte">–</div><div class="sub" id="o-lte2"></div></div>
+  <div class="card"><div class="k">Wi-Fi</div><div class="big" id="o-wifi">–</div><div class="sub" id="o-wifi2"></div>
+   <button class="ghost" id="o-qr" hidden style="margin-top:8px">Share hotspot (QR)</button></div>
+  <div class="card"><div class="k">USB Ethernet</div><div class="big" id="o-eth">–</div><div class="sub" id="o-eth2"></div></div>
+ </div>
+ <section><h2>Connected devices <span class="sp"></span><span class="chip" id="o-nc">0</span></h2>
+  <table><thead><tr><th>Name</th><th>Address</th><th>Via</th><th>MAC</th></tr></thead><tbody id="o-cl"></tbody></table>
+  <p class="hint" id="o-cl0">No DHCP clients yet.</p></section>
+</div>
+
+<div class="tab" id="t-wifi">
+ <section><h2>Mode</h2>
+ <form data-a="wifi_mode" data-wifi>
+  <div class="seg">
+   <label><input type="radio" name="mode" value="ap">Hotspot</label>
+   <label><input type="radio" name="mode" value="client">Client</label>
+   <label><input type="radio" name="mode" value="off">Off</label>
+  </div>
+  <label class="chk"><input type="checkbox" name="fallback" value="1" checked>If the client network can't be joined, fall back to the hotspot</label>
+  <label class="chk"><input type="checkbox" name="safe" value="1" checked>Auto-revert in 60 s unless I confirm</label>
+  <p class="note viawifi" hidden>You're connected over this Wi-Fi, so switching will disconnect you. Auto-revert is off; you couldn't confirm. Reconnect over USB, the tailnet, or the new network.</p>
+  <div class="acts"><button class="save">Switch mode</button></div>
+ </form></section>
+
+ <section><h2>Join a network <span class="sp"></span><button class="ghost" id="scan" type="button">Scan</button></h2>
+  <div class="nets" id="nets"><div class="net no"><b>Press Scan to look for networks</b></div></div>
+  <form data-a="wifi_client" data-wifi id="f-client">
+   <div class="row">
+    <div><label>Network name (SSID)</label><input name="ssid" required maxlength="32" placeholder="pick above or type a hidden network"></div>
+    <div><label>Security</label><select name="sec"><option value="wpa2">WPA2/WPA-Personal</option><option value="open">Open</option></select></div>
+   </div>
+   <label>Password</label><div class="pw"><input name="psk" type="password" minlength="8" maxlength="64" placeholder="unchanged" autocomplete="new-password"><button type="button" class="eye">Show</button></div>
+   <label class="chk"><input type="checkbox" name="hidden" value="1">Hidden network</label>
+   <label class="chk"><input type="checkbox" name="activate" value="1" checked>Switch to client mode now</label>
+   <label class="chk"><input type="checkbox" name="safe" value="1" checked>Auto-revert in 60 s unless I confirm</label>
+   <p class="note viawifi" hidden>You're connected over this Wi-Fi, so joining another network will disconnect you.</p>
+   <div class="acts"><button class="save">Save &amp; join</button></div>
+  </form></section>
+
+ <section><h2>Hotspot <span class="sp"></span><button class="ghost" type="button" id="qrbtn">Share (QR)</button></h2>
+ <form data-a="wifi_ap" data-wifi>
+  <div class="row">
+   <div><label>Network name (SSID)</label><input name="ssid" required maxlength="32"></div>
+   <div><label>Security</label><select name="sec"><option value="wpa2">WPA2-Personal (AES)</option><option value="open">Open: no password</option></select></div>
+  </div>
+  <label>Password</label><div class="pw"><input name="psk" type="password" minlength="8" maxlength="64" placeholder="unchanged" autocomplete="new-password"><button type="button" class="eye">Show</button><button type="button" id="gen">Generate</button></div>
+  <div class="row">
+   <div><label>Channel (2.4 GHz)</label><div class="pw"><select name="ch"></select><button type="button" id="bestch" title="Uses the last scan">Least busy</button></div></div>
+   <div><label>Hotspot address</label><input name="ip" value="192.168.4.1/24"></div>
+  </div>
+  <p class="hint" id="chhint"></p>
+  <label class="chk"><input type="checkbox" name="hidden" value="1">Hide network name</label>
+  <label class="chk"><input type="checkbox" name="activate" value="1">Switch to hotspot mode now</label>
+  <label class="chk"><input type="checkbox" name="safe" value="1" checked>Auto-revert in 60 s unless I confirm</label>
+  <p class="note viawifi" hidden>You're connected over this hotspot. Changing it disconnects you; reconnect with the new name or password.</p>
+  <div class="acts"><button class="save">Save hotspot</button></div>
+ </form></section>
+</div>
+
+<div class="tab" id="t-lte">
+ <div class="grid"><div class="card"><div class="k">Signal</div><div class="big" id="l-sig">–</div><div class="sub" id="l-sig2"></div></div>
+  <div class="card"><div class="k">Data since boot</div><div class="big" id="l-data">–</div><div class="sub" id="l-ip"></div></div></div>
+ <section><h2>Mobile data</h2>
+ <form data-a="lte">
+  <label class="chk"><input type="checkbox" name="enabled" value="1" checked>Mobile data on</label>
+  <div class="row">
+   <div><label>APN</label><input name="apn" placeholder="blank = look up automatically"></div>
+   <div><label>SIM PIN</label><input name="pin" inputmode="numeric" placeholder="none"></div>
+   <div><label>Username</label><input name="user" placeholder="usually blank"></div>
+   <div><label>Password</label><div class="pw"><input name="pass" type="password" placeholder="unchanged"><button type="button" class="eye">Show</button></div></div>
+  </div>
+  <label>When Wi-Fi client and LTE are both connected</label><select name="prio">
+   <option value="wifi">Prefer Wi-Fi, keep LTE as backup (saves mobile data)</option>
+   <option value="lte">Prefer LTE, use Wi-Fi only as backup</option></select>
+  <label class="chk"><input type="checkbox" name="roam" value="1">Allow roaming</label>
+  <label class="chk"><input type="checkbox" name="ipv6" value="1">IPv6</label>
+  <label class="chk"><input type="checkbox" name="safe" value="1" checked>Auto-revert in 60 s unless I confirm</label>
+  <div class="acts"><button class="save">Apply</button></div>
+ </form></section>
+</div>
+
+<div class="tab" id="t-eth">
+ <section><h2>USB Ethernet</h2>
+ <form data-a="eth">
+  <div class="row">
+   <div><label>Mode</label><select name="mode">
+    <option value="shared">Share internet with this computer (DHCP + NAT)</option>
+    <option value="static">Static address</option>
+    <option value="dhcp">Get internet from this computer (DHCP client)</option></select></div>
+   <div><label>Interface</label><input name="ifname" value="usb0"></div>
+   <div class="m-addr"><label>Stick address</label><input name="ip" value="192.168.5.1/24"></div>
+   <div class="m-static"><label>Gateway</label><input name="gw" placeholder="optional"></div>
+   <div class="m-static"><label>DNS servers</label><input name="dns" placeholder="1.1.1.1,9.9.9.9"></div>
+  </div>
+  <label class="chk"><input type="checkbox" name="safe" value="1" checked>Auto-revert in 60 s unless I confirm</label>
+  <p class="hint">If you're on USB the page drops while the link restarts. Open the new address within 60 s and press <b>Keep settings</b>.</p>
+  <div class="acts"><button class="save">Apply</button></div>
+ </form></section>
+</div>
+
+<div class="tab" id="t-ts">
+ <div class="grid">
+  <div class="card"><div class="k">Tailscale</div><div class="big" id="ts-state">–</div><div class="sub" id="ts-self"></div></div>
+  <div class="card"><div class="k">Exit node</div><div class="big" id="ts-exit">–</div><div class="sub" id="ts-exit2"></div></div>
+ </div>
+ <section id="ts-none" hidden><h2>Tailscale isn't installed</h2>
+  <p class="hint">Over SSH, with LTE up: <code>curl -fsSL https://tailscale.com/install.sh | sh</code> then <code>sudo tailscale up --hostname openstick</code>. Reload this page afterwards.</p></section>
+ <section id="ts-login" hidden><h2>Not logged in</h2><p class="hint">Start a login; a link to approve this stick appears in the banner.</p>
+  <form data-a="ts_login"><div class="acts"><button class="save">Log in to Tailscale</button></div></form></section>
+ <section id="ts-main"><h2>Exit node <span class="sp"></span><button class="ghost" type="button" id="ts-suggest">Suggest best</button><button class="ghost" type="button" id="ts-reload">Refresh</button></h2>
+ <form data-a="ts" id="f-ts">
+  <input id="ts-q" placeholder="Filter by name, country or city" style="margin-bottom:10px" autocomplete="off">
+  <div class="nets exits" id="ts-list"><div class="net no"><b>Loading…</b></div></div>
+  <p class="hint" id="ts-hint"></p>
+  <label class="chk"><input type="checkbox" name="lan" value="1">Allow LAN access while using an exit node (reach the hotspot, USB and Wi-Fi LAN directly)</label>
+  <label class="chk"><input type="checkbox" name="adv" value="1">Offer this stick as an exit node (shares its uplink with your tailnet; approve it in the admin console)</label>
+  <label class="chk"><input type="checkbox" name="safe" value="1" checked>Auto-revert in 60 s unless I confirm</label>
+  <input type="hidden" name="prev_node"><input type="hidden" name="prev_lan"><input type="hidden" name="prev_adv">
+  <div class="acts"><button class="save">Apply</button></div>
+ </form></section>
+</div>
+
+<div class="tab" id="t-system">
+ <section><h2>Status <span class="sp"></span><button class="ghost" id="refresh">Refresh</button></h2><pre id="status">…</pre></section>
+ <section><h2>Last change</h2><pre id="lastlog">none</pre></section>
+ <section><h2>Device</h2><p class="sub" id="sysinfo"></p><div class="acts"><button class="ghost" id="reboot">Reboot stick</button></div></section>
+</div>
+
+<dialog id="qrdlg"><div id="qrsvg"></div><p><b id="qrssid"></b><br><span class="sub" id="qrpw"></span></p>
+ <p class="hint">Point a phone camera at the code to join.</p><button class="ghost" onclick="qrdlg.close()">Close</button></dialog>
+</main>
+<script>
+const API='cgi-bin/api',$=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let token='',O={},G={},scanRows=[],busy=false;
+const kv=t=>{const o={};t.split('\n').forEach(l=>{const i=l.indexOf('=');if(i>0){const k=l.slice(0,i);if(k=='client')(o.clients=o.clients||[]).push(l.slice(i+1));else o[k]=l.slice(i+1)}});return o};
+const get=p=>fetch(API+'?'+new URLSearchParams(p),{cache:'no-store'}).then(r=>{if(!r.ok)throw r.status;return r.text()});
+const post=p=>fetch(API,{method:'POST',body:new URLSearchParams({...p,t:token})}).then(r=>r.text());
+const bars=p=>{p=+p||0;const n=p>75?4:p>50?3:p>25?2:p>0?1:0;return `<svg class="bars" width="18" height="14" viewBox="0 0 18 14">${[0,1,2,3].map(i=>`<rect x="${i*5}" y="${10-i*3}" width="3.5" height="${4+i*3}" rx="1" class="${i<n?'f':''}"/>`).join('')}</svg>`};
+const bytes=b=>{b=+b;if(!b)return '0 B';const u=['B','KB','MB','GB','TB'],i=Math.min(4,Math.floor(Math.log(b)/Math.log(1024)));return (b/1024**i).toFixed(i?1:0)+' '+u[i]};
+const dur=s=>{s=+s|0;const d=s/86400|0,h=s%86400/3600|0,m=s%3600/60|0;return (d?d+'d ':'')+(d||h?h+'h ':'')+m+'m'};
+const ifname=i=>/^wlan/.test(i)?'Wi-Fi':/^usb|^eth|^enx/.test(i)?'USB':/^tailscale/.test(i)?'Tailscale':/^(wwan|rmnet|qmi)/.test(i)?'LTE':i||'–';
+const MODE={hotspot:'Hotspot',client:'Client',off:'Off',none:'Idle'};
+
+// ---- tabs ----
+function tab(){const h=(location.hash||'#overview').slice(1);$$('nav a').forEach(a=>a.classList.toggle('cur',a.hash=='#'+h));
+  $$('.tab').forEach(t=>t.classList.toggle('cur',t.id=='t-'+h));if(h=='system')system();if(h=='ts')ts();if(h=='wifi'&&!scanRows.length)scan()}
+addEventListener('hashchange',tab);
+
+// ---- overview ----
+async function overview(){
+  try{O=kv(await get({a:'overview'}))}catch(e){return}
+  $('#host').textContent=O.host||'';
+  const up=O.uplink;$('#c-up').textContent='Internet: '+(up?ifname(up):'none');$('#c-up').className='chip '+(up?'on':'warn');
+  const wm=MODE[O.wifi_mode]||O.wifi_mode||'–';$('#c-wifi').textContent='Wi-Fi: '+wm;$('#c-via').textContent='You: '+ifname(O.via);
+  $('#o-up').innerHTML=up?esc(ifname(up)):'Offline';$('#o-up2').textContent=up?`via ${up}`+(O.lte_ip&&!/^(wwan|rmnet|qmi)/.test(up)?' · LTE on standby':'')+(O.ts_ip?` · tailnet ${O.ts_ip.split('/')[0]}`:''):'no default route';
+  const lt=O.lte_state;
+  $('#o-lte').innerHTML=lt?`${bars(O.lte_signal)} ${esc(O.lte_signal||0)}%`:'No modem';
+  $('#o-lte2').textContent=[O.lte_tech&&O.lte_tech.toUpperCase(),O.lte_operator,lt].filter(Boolean).join(' · ');
+  $('#l-sig').innerHTML=$('#o-lte').innerHTML;$('#l-sig2').textContent=$('#o-lte2').textContent+(O.lte_reg?' · '+O.lte_reg:'');
+  $('#l-data').textContent=O.lte_rx?`↓ ${bytes(O.lte_rx)}  ↑ ${bytes(O.lte_tx)}`:'–';$('#l-ip').textContent=O.lte_ip?`${O.lte_if} ${O.lte_ip}`:'';
+  const cl=(O.clients||[]).map(c=>{const [i,ip,mac,st,...n]=c.split(' ');return{i,ip,mac,st,name:n.join(' ')}});
+  const wc=cl.filter(c=>/^wlan/.test(c.i)).length;
+  $('#o-wifi').textContent=wm;$('#o-wifi2').textContent=O.wifi_ssid?`${O.wifi_ssid}`+(O.wifi_mode=='hotspot'?` · ${wc} device${wc==1?'':'s'}`:'')+(O.wifi_ip?` · ${O.wifi_ip}`:''):'';
+  $('#o-qr').hidden=O.wifi_mode!='hotspot';
+  $('#o-eth').textContent={shared:'Sharing',manual:'Static',auto:'DHCP client'}[O.eth_method]||(O.eth_ip?'Up':'Down');$('#o-eth2').textContent=O.eth_ip||'';
+  $('#o-nc').textContent=cl.length;$('#o-cl0').hidden=cl.length>0;
+  $('#o-cl').innerHTML=cl.map(c=>`<tr><td>${esc(c.name&&c.name!='*'?c.name:'(unknown)')}</td><td class="mono">${esc(c.ip)}</td><td>${esc(ifname(c.i))}</td><td class="mono">${esc(c.mac)}</td></tr>`).join('');
+  $$('.viawifi').forEach(n=>n.hidden=!/^wlan/.test(O.via));
+}
+
+// ---- forms: prefill, dirty tracking ----
+const F=a=>$(`form[data-a=${a}]`),setf=(a,n,v)=>{const e=F(a).elements[n];if(!e||v==null||v==='')return;e.type=='checkbox'?e.checked=v:e.value=v};
+const snap=f=>JSON.stringify([...new FormData(f)].filter(([k])=>k!='safe'));
+async function load(){
+  G=kv(await get({a:'get'}));
+  const m={hotspot:'ap',client:'client',off:'off'}[G.wifi_mode];if(m)F('wifi_mode').querySelector(`[value=${m}]`).checked=true;
+  for(const [f,c] of [['wifi_ap','onw-ap'],['wifi_client','onw-client']]){const s=G[c+'.802-11-wireless.ssid'];if(s==null)continue;
+    setf(f,'ssid',s);setf(f,'sec',G[c+'.802-11-wireless-security.key-mgmt']=='wpa-psk'?'wpa2':'open');setf(f,'hidden',G[c+'.802-11-wireless.hidden']=='yes')}
+  setf('wifi_ap','ch',G['onw-ap.802-11-wireless.channel']);setf('wifi_ap','ip',G['onw-ap.ipv4.addresses']);
+  if(G['onw-lte.gsm.apn']!=null){setf('lte','apn',G['onw-lte.gsm.apn']);setf('lte','user',G['onw-lte.gsm.username']);
+    setf('lte','roam',G['onw-lte.gsm.home-only']=='no');setf('lte','ipv6',G['onw-lte.ipv6.method']=='auto');
+    setf('lte','prio',+G['onw-lte.ipv4.route-metric']>0&&+G['onw-lte.ipv4.route-metric']<600?'lte':'wifi')}
+  if(G.lte_radio=='disabled')setf('lte','enabled',false);
+  if(G['onw-eth.ipv4.method']){setf('eth','ifname',G['onw-eth.connection.interface-name']);setf('eth','mode',{shared:'shared',manual:'static',auto:'dhcp'}[G['onw-eth.ipv4.method']]);
+    setf('eth','ip',G['onw-eth.ipv4.addresses']);setf('eth','gw',G['onw-eth.ipv4.gateway']);setf('eth','dns',G['onw-eth.ipv4.dns'])}
+  if(/^wlan/.test(G.via))$$('form[data-wifi] [name=safe]').forEach(c=>c.checked=false);
+  $$('form').forEach(f=>{f.dataset.snap=snap(f);f.classList.remove('dirty')});dirty();ethMode();
+}
+function dirty(){$$('form').forEach(f=>f.classList.toggle('dirty',f.dataset.snap!==undefined&&snap(f)!==f.dataset.snap&&f.dataset.a!='wifi_mode'));
+  $$('nav a').forEach(a=>a.classList.toggle('dirty',!!$(`#t-${a.hash.slice(1)} form.dirty`)))}
+document.addEventListener('input',dirty);document.addEventListener('change',dirty);
+addEventListener('beforeunload',e=>{if($('form.dirty'))e.preventDefault()});
+function ethMode(){const m=F('eth').elements.mode.value;$$('.m-static').forEach(e=>e.hidden=m!='static');$('.m-addr').hidden=m=='dhcp'}
+F('eth').elements.mode.addEventListener('change',ethMode);
+
+// ---- apply with live log, confirm/auto-revert ----
+const B=(cls,msg,{keep=false,x=false}={})=>{const b=$('#banner');b.style.display='block';b.className=cls;$('#b-msg').innerHTML=msg;$('#b-keep').hidden=!keep;$('#b-x').hidden=!x};
+$('#b-x').onclick=()=>$('#banner').style.display='none';
+$('#b-keep').onclick=async()=>{$('#b-keep').disabled=true;try{await post({a:'confirm'})}catch(e){}$('#b-keep').disabled=false};
+async function apply(f){
+  if(busy)return;const p=Object.fromEntries(new FormData(f));p.a=f.dataset.a;
+  B('','Sending…');$('#b-log').textContent='';$('#b-det').open=false;
+  let r;try{r=await post(p)}catch(e){r='ERR '+e}
+  if(r.startsWith('OK dry')){B('warn','Dry run: nothing changed. These commands would run:',{x:true});$('#b-log').textContent=r;$('#b-det').open=true;return}
+  if(!r.startsWith('OK')){B('err',esc(r.replace(/^ERR /,'')),{x:true});return}
+  const hint=p.a=='eth'&&p.ip&&p.mode!='dhcp'?`http://${p.ip.split('/')[0]}/`:'';
+  watch(hint,p.safe=='1');
+}
+async function watch(hint,safe){
+  busy=true;let fails=0,deadline=0,skew=0;
+  for(let n=0;n<400;n++){
+    let t;try{t=await get({a:'log'});fails=0}catch(e){fails++}
+    if(t!=null){
+      const lt=t.replace(/^__\w+__.*\n?/gm,'');$('#b-log').innerHTML=esc(lt).replace(/https:\/\/[^\s<]+/g,u=>`<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+      if(/https:\/\/login\.tailscale/.test(lt))$('#b-det').open=true;const now=+(t.match(/__NOW__ (\d+)/)||[])[1];
+      const c=t.match(/__CONFIRM__ (\d+)/);if(c){deadline=+c[1];skew=Date.now()/1000-now}
+      const d=t.match(/__DONE__ (\d+)/);
+      if(d){busy=false;
+        if(/__REVERTED__/.test(t))B('warn','Change reverted: previous settings restored.',{x:true});
+        else if(d[1]=='0'){B('','Applied ✓');setTimeout(()=>$('#banner').style.display='none',4000)}
+        else{B('err','The change failed. See the commands below.',{x:true});$('#b-det').open=true}
+        load();overview();if(location.hash=='#ts')ts();return}
+      if(c&&!/__KEPT__/.test(t))B('','Settings applied. <b>Keep them?</b> Reverting in '+Math.max(0,Math.round(deadline-now))+' s',{keep:true});
+      else if(!c)B('','Applying…');
+    }else if(fails>=2){
+      const left=deadline?Math.max(0,Math.round(deadline-(Date.now()/1000-skew))):0;
+      B('warn','Lost contact with the stick.'+(hint?` Try <a href="${esc(hint)}">${esc(hint)}</a>.`:'')
+        +(safe?` Reconnect and press Keep within ${left||60} s, or it reverts on its own.`:' Reach it over USB (192.168.5.1) or your tailnet.'),{x:true});
+      if(!safe&&fails>6){busy=false;return}
+      if(safe&&deadline&&left==0&&fails>20){busy=false;return}
+    }
+    await sleep(1500);
+  }
+  busy=false;
+}
+$$('form').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();apply(f)}));
+
+// ---- Wi-Fi helpers ----
+for(let c=1;c<=13;c++)F('wifi_ap').elements.ch.add(new Option(c+([1,6,11].includes(c)?'':' (overlaps)'),c,c==6,c==6));
+$$('.eye').forEach(b=>b.onclick=()=>{const i=b.previousElementSibling;i.type=i.type=='password'?'text':'password';b.textContent=i.type=='password'?'Show':'Hide'});
+$('#gen').onclick=()=>{const a='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=crypto.getRandomValues(new Uint8Array(12)),i=F('wifi_ap').elements.psk;
+  i.value=[...r].map((x,k)=>a[x%a.length]+(k==3||k==7?'-':'')).join('');i.type='text';i.nextElementSibling.textContent='Hide';dirty()};
+async function scan(){
+  const box=$('#nets');box.innerHTML='<div class="net no"><b>Scanning…</b></div>';$('#scan').disabled=true;
+  let t='';try{t=await get({a:'scan'})}catch(e){}
+  $('#scan').disabled=false;
+  scanRows=t.split('\n').map(l=>{const s=l.split(':');return{sig:+s[0],ch:+s[1],sec:s[2]||'',ssid:s.slice(3).join(':')}}).filter(x=>x.ch>0);
+  const by={};scanRows.forEach(x=>{const k=x.ssid||'\0';(by[k]=by[k]||[]).push(x)});
+  const list=Object.values(by).map(g=>({...g.sort((a,b)=>b.sig-a.sig)[0],n:g.length})).sort((a,b)=>b.sig-a.sig);
+  if(!list.length){box.innerHTML=`<div class="net no"><b>No networks found${O.wifi_mode=='hotspot'?'. Scanning is limited while the hotspot runs; type the name below':''}</b></div>`;return}
+  const cur=G['onw-client.802-11-wireless.ssid'];
+  box.innerHTML=list.map((x,i)=>{const open=!x.sec||x.sec=='--',w3=/WPA3/.test(x.sec)&&!/WPA2|WPA1/.test(x.sec);
+    return `<div class="net${w3?' no':''}" data-i="${i}" title="${w3?'WPA3-only networks are not supported':''}">${bars(x.sig)}<b>${x.ssid?esc(x.ssid):'<i>hidden network</i>'}</b>`
+     +(x.ssid&&x.ssid==O.wifi_ssid&&O.wifi_mode=='client'?'<span class="tag on">connected</span>':x.ssid&&x.ssid==cur?'<span class="tag">saved</span>':'')
+     +`<span class="tag">${open?'open':esc(x.sec.replace(/WPA1 /,'WPA '))}</span><span class="tag">ch ${x.ch}${x.n>1?' · '+x.n+' APs':''}</span></div>`}).join('');
+  box.querySelectorAll('.net:not(.no)').forEach(el=>el.onclick=()=>{const x=list[el.dataset.i],f=F('wifi_client').elements;
+    box.querySelectorAll('.sel').forEach(s=>s.classList.remove('sel'));el.classList.add('sel');
+    f.ssid.value=x.ssid;f.sec.value=!x.sec||x.sec=='--'?'open':'wpa2';f.hidden.checked=!x.ssid;
+    if(f.ssid.value!=cur)f.psk.value='';f.psk.placeholder=f.ssid.value==cur?'unchanged':'network password';
+    (x.ssid?(f.sec.value=='open'?$('#f-client .save'):f.psk):f.ssid).focus();dirty()});
+}
+$('#scan').onclick=scan;
+$('#bestch').onclick=()=>{
+  if(!scanRows.length){$('#chhint').textContent='Scan first (Wi-Fi tab → Join a network → Scan).';return}
+  const load=c=>scanRows.reduce((s,x)=>{const d=Math.abs(c-x.ch);return s+(d<5?(5-d)/5*(x.sig/100+.2):0)},0);
+  const best=[1,6,11].map(c=>[c,load(c)]).sort((a,b)=>a[1]-b[1])[0][0];
+  F('wifi_ap').elements.ch.value=best;dirty();
+  $('#chhint').textContent=`Channel ${best}: ${scanRows.filter(x=>Math.abs(x.ch-best)<5).length} of ${scanRows.length} nearby access points overlap it.`};
+
+// ---- QR share (wifi QR format, encoder loaded on demand) ----
+const qesc=s=>s.replace(/([\\;,:"])/g,'\\$1');
+async function share(){
+  const f=F('wifi_ap').elements,ssid=f.ssid.value;if(!ssid)return;
+  let pw=f.sec.value=='open'?'':f.psk.value;if(f.sec.value!='open'&&!pw)pw=(await get({a:'appsk'})).trim();
+  if(!window.qr)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='qr.js';s.onload=ok;s.onerror=no;document.head.append(s)});
+  const m=qr(`WIFI:T:${pw?'WPA':'nopass'};S:${qesc(ssid)};${pw?'P:'+qesc(pw)+';':''}${f.hidden.checked?'H:true;':''};`),n=m.length;
+  let d='';m.forEach((r,y)=>r.forEach((c,x)=>{if(c)d+=`M${x} ${y}h1v1h-1z`}));
+  $('#qrsvg').innerHTML=`<svg viewBox="-2 -2 ${n+4} ${n+4}" width="216" height="216" shape-rendering="crispEdges"><path d="${d}" fill="#000"/></svg>`;
+  $('#qrssid').textContent=ssid;$('#qrpw').textContent=pw?'Password: '+pw:'Open network';qrdlg.showModal();
+}
+$('#qrbtn').onclick=share;$('#o-qr').onclick=share;
+
+
+// ---- Tailscale ----
+let TS=null,tsNodes=[];
+const flag=cc=>cc&&cc.length==2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'';
+const nname=p=>(p.DNSName||'').split('.')[0]||p.HostName;
+async function ts(){
+  try{TS=JSON.parse(await get({a:'ts'}))}catch(e){TS=null}
+  const none=!TS||!TS.installed,st=TS&&TS.status,pr=(TS&&TS.prefs)||{};
+  $('#ts-none').hidden=!none;if(none){$('#ts-main').hidden=true;$('#ts-state').textContent='Not installed';return}
+  const bs=st&&st.BackendState;$('#ts-login').hidden=bs!='NeedsLogin';$('#ts-main').hidden=bs!='Running';
+  $('#ts-state').innerHTML=`<span class="dot ${bs=='Running'?'on':''}"></span>${esc({Running:'Connected',NeedsLogin:'Needs login',Stopped:'Stopped'}[bs]||bs||'?')}`;
+  const me=st&&st.Self;$('#ts-self').textContent=me?`${nname(me)} · ${(me.TailscaleIPs||[])[0]||''}`+(st.CurrentTailnet?` · ${st.CurrentTailnet.Name}`:''):'';
+  tsNodes=Object.values((st&&st.Peer)||{}).filter(p=>p.ExitNodeOption).map(p=>({ip:(p.TailscaleIPs||[])[0],name:nname(p),os:p.OS,on:p.Online,cur:p.ExitNode,
+    loc:p.Location?[p.Location.City,p.Location.Country].filter(Boolean).join(', '):'',cc:p.Location&&p.Location.CountryCode,mull:!!p.Location}))
+    .sort((a,b)=>b.on-a.on||a.mull-b.mull||a.name.localeCompare(b.name));
+  const cur=tsNodes.find(n=>n.cur);
+  const f=F('ts').elements,adv=(pr.AdvertiseRoutes||[]).some(r=>r=='0.0.0.0/0'||r=='::/0');
+  f.lan.checked=!!pr.ExitNodeAllowLANAccess;f.adv.checked=adv;
+  f.prev_node.value=cur?cur.ip:'';f.prev_lan.value=pr.ExitNodeAllowLANAccess?1:0;f.prev_adv.value=adv?1:0;
+  $('#ts-exit').textContent=cur?`${flag(cur.cc)} ${cur.name}`:adv?'Offering':'None';
+  $('#ts-exit2').textContent=cur?(cur.loc||cur.ip)+(cur.on?'':' · offline!'):adv?'This stick is offered as an exit node':'Traffic goes straight out the local uplink';
+  $('#c-ts').hidden=!cur;$('#c-ts').textContent='Exit: '+(cur?cur.name:'');
+  tsList(cur?cur.ip:'');F('ts').dataset.snap=snap(F('ts'));dirty();
+}
+function tsList(sel){
+  const m=()=>true;
+  const row=n=>`<label class="net${n.on?'':' no'}" data-s="${esc((n.name+' '+n.loc+' '+n.ip).toLowerCase())}" title="${n.on?'':'offline'}"><input type="radio" name="node" value="${esc(n.ip)}"${n.ip==sel?' checked':''}${n.on?'':' disabled'}>`
+    +`<span class="flag">${n.mull?flag(n.cc):'💻'}</span><b>${esc(n.name)}</b>${n.cur?'<span class="tag on">in use</span>':''}<span class="tag">${esc(n.loc||n.os||'')}</span><span class="tag mono">${esc(n.ip)}</span><span class="dot ${n.on?'on':''}"></span></label>`;
+  const mine=tsNodes.filter(n=>!n.mull&&m(n)),mull=tsNodes.filter(n=>n.mull&&m(n));
+  $('#ts-list').innerHTML=`<label class="net"><input type="radio" name="node" value=""${sel?'':' checked'}><span class="flag">↗</span><b>None: use the local uplink directly</b></label>`
+    +(mine.length?'<div class="grp">Your exit nodes</div>'+mine.map(row).join(''):'')
+    +(mull.length?`<div class="grp">Mullvad (${mull.length})</div>`+mull.map(row).join(''):'')
+    +(!tsNodes.length?'<div class="net no"><b>No exit nodes on your tailnet yet</b></div>':'');
+  $('#ts-hint').textContent=tsNodes.length?`${tsNodes.filter(n=>n.on).length} of ${tsNodes.length} exit nodes online.`:'';
+  tsFilter();dirty();
+}
+function tsFilter(){const q=$('#ts-q').value.toLowerCase();
+  $$('#ts-list [data-s]').forEach(l=>l.hidden=!!q&&!l.dataset.s.includes(q)&&!l.querySelector('input').checked)}
+$('#ts-q').oninput=tsFilter;
+$('#ts-reload').onclick=ts;
+$('#ts-suggest').onclick=async()=>{$('#ts-hint').textContent='Asking Tailscale…';const t=await get({a:'ts_suggest'}).catch(()=>'');
+  const m=t.match(/Suggested exit node:\s*(\S+)/);if(!m){$('#ts-hint').textContent=t.trim()||'No suggestion available.';return}
+  const name=m[1].replace(/\.$/,'').split('.')[0],n=tsNodes.find(x=>x.name==name);
+  $('#ts-q').value='';tsList(n?n.ip:'');$('#ts-hint').textContent=n?`Suggested: ${n.name}${n.loc?' ('+n.loc+')':''}. Press Apply to use it.`:'Suggested: '+name};
+F('ts').addEventListener('change',e=>{const f=F('ts').elements;if(e.target.name=='adv'&&f.adv.checked)tsList('');
+  if(e.target.name=='node'&&e.target.value)f.adv.checked=false});
+
+// ---- system ----
+async function system(){$('#status').textContent=await get({a:'status'}).catch(()=>'unreachable');
+  const l=await get({a:'log'}).catch(()=>'');$('#lastlog').textContent=l.replace(/^__NOW__.*$/m,'').trim()||'none';
+  $('#sysinfo').textContent=`${O.host||''} · up ${dur(O.uptime)}`+(O.dry=='1'?' · DRY RUN mode (no changes are made)':'')}
+$('#refresh').onclick=system;
+$('#reboot').onclick=()=>{if(!confirm('Reboot the stick? It takes about a minute to come back.'))return;const f=document.createElement('form');f.dataset.a='reboot';apply(f)};
+
+// ---- start ----
+(async()=>{
+  try{token=(await get({a:'token'})).trim()}catch(e){B('err','Cannot reach the configurator API.');return}
+  tab();await overview();await load();ts();
+  const l=await get({a:'log'}).catch(()=>'');           // arrived mid-change (e.g. at a new address)?
+  if(l&&/__\w+__/.test(l)&&!/__DONE__/.test(l))watch('',/__CONFIRM__/.test(l));
+  setInterval(()=>{if(!document.hidden&&!busy&&/overview|lte|^$/.test(location.hash.slice(1)))overview()},5000);
+})();
+</script></body></html>
