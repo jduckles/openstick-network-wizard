@@ -1,0 +1,23 @@
+# Build the release archives and attach them to a GitHub release when a
+# version tag (v1.2.3) is pushed.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the shell scripts parse
+        run: for f in install.sh sbin/* www/cgi-bin/* scripts/*.sh; do sh -n "$f"; done
+      - name: Build
+        run: sh scripts/package.sh "$GITHUB_REF_NAME"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/openstick-network-wizard.zip dist/openstick-network-wizard.tar.gz dist/SHA256SUMS \
+            --title "OpenStick Network Wizard $GITHUB_REF_NAME" --generate-notes

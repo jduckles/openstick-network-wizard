@@ -6,12 +6,32 @@ Static HTML + one POSIX-shell CGI on `busybox httpd`, about 60 KB in total. It r
 
 ## Install
 
+### From a release (smallest: about 45 KB download, about 110 KB unpacked)
+
 On the stick (`ssh user@192.168.5.1`, password `1`), once it has internet:
+
+```sh
+curl -fLO https://github.com/jduckles/openstick-network-wizard/releases/latest/download/openstick-network-wizard.zip
+unzip -q openstick-network-wizard.zip      # or: busybox unzip / python3 -m zipfile -e … .
+sudo sh openstick-network-wizard/install.sh
+rm -rf openstick-network-wizard openstick-network-wizard.zip   # the installer copied what it needs
+```
+
+No `unzip` on the image? The same files come as a `.tar.gz`, and tar is always there:
+
+```sh
+curl -fL https://github.com/jduckles/openstick-network-wizard/releases/latest/download/openstick-network-wizard.tar.gz | tar xz
+sudo sh openstick-network-wizard/install.sh && rm -rf openstick-network-wizard
+```
+
+Each release has a `SHA256SUMS` file to verify downloads. The archives are reproducible, so `scripts/package.sh vX.Y.Z` on a checkout of the tag gives the same hashes.
+
+### From git (to follow development)
 
 ```sh
 git clone https://github.com/jduckles/openstick-network-wizard
 cd openstick-network-wizard
-sudo ./install.sh              # web UI password prompt
+sudo ./install.sh              # web password prompt
 sudo ./install.sh tailscale    # optional: install Tailscale and log in
 ```
 
@@ -23,7 +43,7 @@ No internet on the stick yet? See [TUTORIAL.md §1](TUTORIAL.md#1-install) for b
 
 The installer **adopts your image's existing profiles**: e.g. `hotspot` → `onw-ap`, `lte` → `onw-lte`, a saved Wi-Fi network → `onw-client`. All their settings are kept, and the wizard manages them from then on. USB profiles are left alone. Skip with `ONW_ADOPT=0`.
 
-Update: `git pull && sudo ./install.sh`. Re-running keeps your web password and port. Change the password with `sudo ./install.sh passwd`. Remove: `sudo ./install.sh uninstall`.
+Update: download the new release and run its `install.sh`, or `git pull && sudo ./install.sh`. Re-running keeps your web password and port. Change the password with `sudo ./install.sh passwd`. Remove: `sudo ./install.sh uninstall`.
 
 **Something not working?** Open **http://192.168.5.1/diag.html** (or run `sudo onw-doctor`), press **Copy all**, and paste the result into an issue. It checks the service, the API, profiles, routes, DNS, internet, forwarding, and Docker's firewall policy.
 

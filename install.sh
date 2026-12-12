@@ -92,6 +92,7 @@ else useradd --system --user-group --groups "$GROUP" --no-create-home --home-dir
 install -d -m 755 "$PREFIX/www/cgi-bin"
 install -m 644 www/index.html www/diag.html www/qr.js "$PREFIX/www/"
 rm -f "$PREFIX/www/chart.js"
+if [ -f VERSION ]; then install -m 644 VERSION "$PREFIX/VERSION"; else git describe --tags --always 2>/dev/null > "$PREFIX/VERSION" || echo dev > "$PREFIX/VERSION"; fi
 install -m 755 www/cgi-bin/api www/cgi-bin/diag "$PREFIX/www/cgi-bin/"
 install -m 755 sbin/onw-wifi sbin/onw-apply sbin/onw-doctor sbin/onw-gate /usr/local/sbin/
 [ "${ONW_ADOPT:-1}" = 1 ] && adopt
@@ -201,5 +202,5 @@ systemctl daemon-reload
 systemctl enable openstick-network-wizard >/dev/null 2>&1
 systemctl restart openstick-network-wizard
 U="http://192.168.5.1$( [ "$PORT" = 80 ] || echo ":$PORT" )"
-echo "OpenStick Network Wizard running as user $SVCUSER on port $PORT: $U/   (diagnostics: $U/diag.html)"
+echo "OpenStick Network Wizard $(cat "$PREFIX/VERSION" 2>/dev/null) running as user $SVCUSER on port $PORT: $U/   (diagnostics: $U/diag.html)"
 echo "tip: add yourself to '$GROUP' to run nmcli/onw-wifi without sudo: sudo usermod -aG $GROUP \$USER"

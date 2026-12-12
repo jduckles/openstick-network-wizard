@@ -58,6 +58,7 @@ if has tailscale; then
 fi
 
 h "wizard install"
+echo "version: $(cat "$PREFIX/VERSION" 2>/dev/null || echo unknown)"
 for f in "$PREFIX/www/index.html" "$PREFIX/www/diag.html" "$PREFIX/www/qr.js" "$PREFIX/www/cgi-bin/api" "$PREFIX/www/cgi-bin/diag" \
          /usr/local/sbin/onw-wifi /usr/local/sbin/onw-apply /usr/local/sbin/onw-gate /etc/onw.conf "$PREFIX/httpd.conf" "$UNIT"; do
   if [ -e "$f" ]; then echo "ok  $(ls -l "$f" | awk '{print $1, $5}') $f"; else fail "missing $f"; fi
