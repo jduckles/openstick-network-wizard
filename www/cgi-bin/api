@@ -7,7 +7,7 @@
 # operator setting. It never runs a shell on request data: every change is a
 # list of argv lines (do / undo / commit) executed by onw-apply without eval.
 #
-# GET  ?a=token|overview|hist|sig|status|get|scan|log|appsk|ts|ts_suggest
+# GET  ?a=token|overview|sig|status|get|scan|log|appsk|ts|ts_suggest
 # POST a=wifi_ap|wifi_client|wifi_mode|lte|eth|ts|ts_login|reboot|confirm|undo  (+ t=<token>, safe=1)
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
@@ -273,7 +273,11 @@ overview() { # live dashboard data, key=value lines
   echo "via=$dev"
   echo "host=$(hostname)"
   echo "uptime=$(cut -d' ' -f1 /proc/uptime)"
-  echo "uplink=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)"
+  up=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+  echo "uplink=$up"
+  if [ -n "$up" ] && [ -r "/sys/class/net/$up/statistics/rx_bytes" ]; then   # for the live speed readout
+    echo "up_if=$up"; echo "up_rx=$(cat "/sys/class/net/$up/statistics/rx_bytes")"; echo "up_tx=$(cat "/sys/class/net/$up/statistics/tx_bytes")"
+  fi
   echo "dry=$DRYRUN"
   echo "inet=$(nmcli -t -f CONNECTIVITY general 2>/dev/null)"
   echo "wifi_sig=$(awk -v i="$WIFI_IF:" '$1==i{gsub(/\./,"",$3); if($3+0>0) printf "%d", ($3>70?70:$3)*100/70}' /proc/net/wireless 2>/dev/null)"
@@ -325,8 +329,6 @@ case $REQUEST_METHOD:$(f a) in
                 mmcli -m any -K 2>/dev/null | sed -n 's/^modem\.generic\.signal-quality\.value  *: */lte=/p'
                 mmcli -m any --signal-get -K 2>/dev/null | sed -n -e 's/^modem\.signal\.lte\.rsrp  *: */rsrp=/p' -e 's/^modem\.signal\.lte\.snr  *: */sinr=/p'
                 awk -v i="$WIFI_IF:" '$1==i{gsub(/\./,"",$3); if($3+0>0) printf "wifi=%d\n", ($3>70?70:$3)*100/70}' /proc/net/wireless 2>/dev/null;;
-  GET:hist)     hdr; since=$(f since); is "$since" '[0-9]{1,12}' || since=0
-                tail -n 360 "$RUN/hist" 2>/dev/null | awk -v s="$since" '$1>s';;
   GET:appsk)    hdr; gets onw-ap 802-11-wireless-security.psk;;
   GET:ts)       ts_json;;
   GET:ts_suggest) hdr; tailscale exit-node suggest 2>&1;;

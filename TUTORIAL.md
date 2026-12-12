@@ -17,7 +17,6 @@ browser ──HTTP+basic auth──▶ busybox httpd ──CGI──▶ api (POS
 | `sbin/onw-wifi` | 3 KB | `/usr/local/sbin/` (hotspot ⇄ client switcher) |
 | `sbin/onw-apply` | 2 KB | `/usr/local/sbin/` (runs changes, auto-revert) |
 | `sbin/onw-gate` | 2 KB | `/usr/local/sbin/` (who may talk to the web UI) |
-| `sbin/onw-sampler`, `www/chart.js` | 6 KB | signal history (service) and graphs |
 | `sbin/onw-doctor`, `www/diag.html`, `www/cgi-bin/diag` | 12 KB | diagnostics report and page |
 | `remote/onw-switch` | 2 KB | your laptop (switch over the tailnet without SSH) |
 | `LICENSE` | MIT | |
@@ -125,19 +124,19 @@ So a typo in the USB address or a wrong APN can't lock you out for good. The Wi-
 
 Everything is on one page. **System** (top right) holds the status dump, the last change log, diagnostics and reboot.
 
-1. **Status banner:** "Online via mobile data · mobile data on standby", "Wi-Fi needs a sign-in page", "Connected, but no internet", or "Offline". It uses NetworkManager's connectivity check, so it reports real internet access rather than just the presence of a route. The line under it shows the operator and signal, Wi-Fi mode and SSID, hotspot devices, your Tailscale IP, how *you* are connected, and live throughput. The dot top right says **live** or **updated N s ago**, turns amber after 12 s without data, and red after 30 s.
-2. **Graphs:**
-   - **Mobile signal:** quality %, or **dBm** (RSRP) with SINR underneath. Faint bands mark poor, fair, good and excellent. The line breaks where there was no signal, and dashed lines mark Wi-Fi mode or uplink changes. Hover or drag for exact values.
-   - **Wi-Fi:** link quality in client mode, or the number of hotspot devices. 15 min or 1 h windows.
-   - **Aim** polls every 2 s for two minutes, for finding the best spot for the stick.
-   - **Where the history comes from:** `onw-sampler`, a small service running as `onw`, writes one line every 10 s to `/run/onw/hist` (memory only, the last hour).
+1. **Status banner:** "Online via mobile data · mobile data on standby", "Wi-Fi needs a sign-in page", "Connected, but no internet", or "Offline". It uses NetworkManager's connectivity check, so it reports real internet access rather than just the presence of a route. The line under it shows the operator and signal, Wi-Fi mode and SSID, hotspot devices, your Tailscale IP, how *you* are connected, and live upload/download speed. The speed comes from the uplink's byte counters between two status polls. The dot top right says **live** or **updated N s ago**, turns amber after 12 s without data, and red after 30 s.
+2. **Aim** (button in the status banner): for finding the best spot for the stick. It polls the modem every 2 s for up to 3 minutes and shows:
+   - big numbers for signal %, RSRP (dBm) and SINR (dB), each graded Good/Fair/Poor in words
+   - the best reading so far, and how long ago it was
+   - "▲ 4 dB better than where you started"
+   RSRP is the guide when the modem reports it. Otherwise it falls back to the signal %.
 3. **Mode switches:** tap **Hotspot / Join network / Off** or mobile data **On / Off**, and the change applies straight away.
    - **Join network with nothing saved:** the Join card opens instead, with a scan.
    - **Disconnect warning:** if the change would cut the link you're using (e.g. you're on the hotspot), a dialog says so and offers **Try for 60 s** (undone unless someone presses Keep) or **Apply and keep**.
 4. **Cards:** each shows a one-line summary and a status pill. Open one to edit it.
    - **Unsaved edits:** the pill turns to *unsaved*, and the Apply buttons stick to the bottom of the screen.
    - **Wi-Fi cards:** offer **Save & join** / **Save & use hotspot**, or **Save only**.
-5. **Bottom bar:** shows progress, then **"New settings are on: … Keep them? Undoing in 42 s"** with **Keep** and **Undo now**.
+5. **Bottom bar:** says what's being applied (plain text, no animation), then **"New settings are on: … Keep them? Undoing in 42 s"** with **Keep** and **Undo now**.
    - **If the page loses contact:** it says whether that was expected, and where to reconnect (hotspot name, USB address, Tailscale).
    - **Opening the page from another device mid-change** shows "A change is waiting for you", so you can Keep it from there.
 
@@ -166,7 +165,7 @@ nmcli --wait 90 connection up id onw-lte
 - `gsm.home-only yes` blocks roaming. *Allow roaming* sets it to `no`.
 - With the APN blank, it uses `gsm.auto-config yes` in place of `gsm.apn`.
 
-**Check it:** the status banner and **Mobile signal** graph show operator, technology and signal history. **System** shows the raw status, or use `mmcli -m any` (signal, operator, registration) and `nmcli device`.
+**Check it:** the status banner shows operator, technology and signal; **Aim** gives detailed live readings. **System** shows the raw status, or use `mmcli -m any` (signal, operator, registration) and `nmcli device`.
 
 **Turn it off:** untick *Mobile data on* and apply (runs `nmcli radio wwan off`).
 

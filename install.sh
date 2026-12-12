@@ -17,7 +17,7 @@
 set -e
 PREFIX=/opt/openstick-network-wizard ONW_USER=${ONW_USER:-admin}
 UNIT=/etc/systemd/system/openstick-network-wizard.service
-SUNIT=/etc/systemd/system/openstick-network-wizard-sampler.service
+SUNIT=/etc/systemd/system/openstick-network-wizard-sampler.service   # old versions only
 RULE=/etc/polkit-1/rules.d/50-openstick-network-wizard.rules
 SVCUSER=onw GROUP=netadmin
 [ -n "$PORT" ] || PORT=$(sed -n 's/.* -p \([0-9]*\) .*/\1/p' "$UNIT" 2>/dev/null)
@@ -91,8 +91,9 @@ else useradd --system --user-group --groups "$GROUP" --no-create-home --home-dir
 # ---- files (root-owned; the web user can read and run them, not change them) --
 install -d -m 755 "$PREFIX/www/cgi-bin"
 install -m 644 www/index.html www/diag.html www/qr.js "$PREFIX/www/"
+rm -f "$PREFIX/www/chart.js"
 install -m 755 www/cgi-bin/api www/cgi-bin/diag "$PREFIX/www/cgi-bin/"
-install -m 755 sbin/onw-wifi sbin/onw-apply sbin/onw-doctor sbin/onw-gate sbin/onw-sampler /usr/local/sbin/
+install -m 755 sbin/onw-wifi sbin/onw-apply sbin/onw-doctor sbin/onw-gate /usr/local/sbin/
 [ "${ONW_ADOPT:-1}" = 1 ] && adopt
 
 # ---- web password (kept on re-install) ----------------------------------------
@@ -192,28 +193,13 @@ $HARDEN
 [Install]
 WantedBy=multi-user.target
 EOF
-cat > "$SUNIT" <<EOF
-[Unit]
-Description=OpenStick Network Wizard signal sampler (1 h history in /run/onw)
-After=NetworkManager.service ModemManager.service
-
-[Service]
-ExecStart=/usr/local/sbin/onw-sampler
-Restart=always
-RestartSec=10
-User=$SVCUSER
-Group=$SVCUSER
-SupplementaryGroups=$GROUP
-CapabilityBoundingSet=
-$HARDEN
-
-[Install]
-WantedBy=multi-user.target
-EOF
+# the signal sampler of earlier versions is no longer used
+if [ -f "$SUNIT" ]; then systemctl disable --now openstick-network-wizard-sampler 2>/dev/null || true; rm -f "$SUNIT"; fi
+rm -f /usr/local/sbin/onw-sampler
 rm -rf /run/onw                     # may hold root-owned files from older versions
 systemctl daemon-reload
-systemctl enable openstick-network-wizard openstick-network-wizard-sampler >/dev/null 2>&1
-systemctl restart openstick-network-wizard openstick-network-wizard-sampler
+systemctl enable openstick-network-wizard >/dev/null 2>&1
+systemctl restart openstick-network-wizard
 U="http://192.168.5.1$( [ "$PORT" = 80 ] || echo ":$PORT" )"
 echo "OpenStick Network Wizard running as user $SVCUSER on port $PORT: $U/   (diagnostics: $U/diag.html)"
 echo "tip: add yourself to '$GROUP' to run nmcli/onw-wifi without sudo: sudo usermod -aG $GROUP \$USER"

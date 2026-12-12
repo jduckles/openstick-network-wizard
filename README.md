@@ -31,12 +31,8 @@ Update: `git pull && sudo ./install.sh`. Re-running keeps your web password and 
 
 One page that answers "am I online?" and lets you act straight away:
 
-- **Status at a glance:** "Online via mobile data", "Wi-Fi needs a sign-in page" or "Offline". It shows the operator, signal, Wi-Fi mode, devices, Tailscale and live throughput, plus an "updated N s ago" marker that warns when the data goes stale.
-- **Signal graphs:**
-  - mobile signal (% or RSRP in dBm) and Wi-Fi link quality or hotspot devices, for the last 15 min or 1 h
-  - quality bands, gaps where data is missing, and markers where the mode or uplink changed
-  - an **Aim** mode with 2-second updates while you position the stick
-  - history recorded on the stick by a small sampler
+- **Status at a glance:** "Online via mobile data", "Wi-Fi needs a sign-in page" or "Offline". It shows the operator, signal, Wi-Fi mode, devices, Tailscale and live upload/download speed, plus an "updated N s ago" marker that warns when the data goes stale.
+- **Aim mode:** while you position the stick, big live readings of signal %, RSRP and SINR, each graded Good/Fair/Poor, with the best reading so far and whether you're doing better or worse than where you started. Updates every 2 s.
 - **Mode switches that apply on tap:** Wi-Fi *Hotspot / Join network / Off* and Mobile data *On / Off*.
 - **Expandable cards:**
   - Join a Wi-Fi network (scan list)
