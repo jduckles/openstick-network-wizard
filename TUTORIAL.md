@@ -17,6 +17,7 @@ browser ──HTTP+basic auth──▶ busybox httpd ──CGI──▶ api (POS
 | `sbin/onw-wifi` | 3 KB | `/usr/local/sbin/` (hotspot ⇄ client switcher) |
 | `sbin/onw-apply` | 2 KB | `/usr/local/sbin/` (runs changes, auto-revert) |
 | `sbin/onw-gate` | 2 KB | `/usr/local/sbin/` (who may talk to the web UI) |
+| `sbin/onw-firewall`, `sbin/onw-fwreq` | 8 KB | `/usr/local/sbin/` (firewall: root side, and the web user's request helper) |
 | `sbin/onw-doctor`, `www/diag.html`, `www/cgi-bin/diag` | 12 KB | diagnostics report and page |
 | `remote/onw-switch` | 2 KB | your laptop (switch over the tailnet without SSH) |
 | `LICENSE` | MIT | |
@@ -344,6 +345,38 @@ tailscale set --exit-node=                       # back to "None"
 
 **Not logged in?** The card offers **Log in to Tailscale**, which runs `tailscale login`. The approval link appears in the bottom bar's command output; open it on any device.
 
+## 6c. Firewall
+
+The **Firewall** card controls what may reach the *stick itself* from outside. It doesn't affect internet access for your devices.
+
+| Zone | Interfaces | Default |
+|---|---|---|
+| **Internet** | mobile data (`wwan*`, `rmnet*`, `ppp*`); Wi-Fi while the stick has *joined* a network | blocked, except replies, DHCP, essential ICMP, plus what you tick |
+| **Hotspot** | Wi-Fi while the stick *is* the hotspot | guests always get DHCP and DNS; the wizard and SSH only if *Hotspot guests can open this wizard* is ticked |
+| **Trusted** | USB, Tailscale, loopback, Docker | always allowed |
+
+Options:
+- **Tailscale direct connections** (UDP 41641, on by default): lets peers connect directly instead of through Tailscale's relays.
+- **Answer ping** (rate-limited).
+- **SSH** from the internet: off by default. Your carrier may hand out a public IPv6 address, so only turn this on with key-based login.
+- **Other open ports**: e.g. `tcp:8080 udp:51820-51830`.
+- **Hotspot guests:** untick *can open this wizard and SSH* when you share the hotspot. Guests still get internet, and only USB and Tailscale can manage the stick. If you're on the hotspot yourself, the page warns that you'll lock yourself out and offers *Try for 60 s*.
+- **Treat a joined Wi-Fi network as the internet** (on by default).
+
+**How it works:**
+- **Own table:** the rules live in their own nftables table, `inet onw`. It's replaced atomically on each change, and other tables are never touched, so NetworkManager's hotspot sharing, Docker and Tailscale keep their rules. (On this image `iptables` is itself the nftables backend: `iptables -L` won't show the wizard's table, but `nft list table inet onw` will.) Debian's `nftables.service` stays disabled, because its default config flushes *all* rules.
+- **Following the Wi-Fi mode:** a NetworkManager dispatcher hook (`/etc/NetworkManager/dispatcher.d/90-onw-firewall`) re-applies the rules when Wi-Fi switches between hotspot and client.
+- **Root does the applying:** the web UI runs as `onw` and can't load firewall rules. It writes the requested settings to `/run/onw/fw.req`, and a root-only systemd path unit runs `onw-firewall request`. That parses the request strictly (known keys, yes/no values, checked ports, never `source`d), saves `/etc/onw/firewall.conf`, checks the ruleset with `nft -c`, loads it, and reports back. Undo re-requests the previous settings, so the 60 s auto-revert covers firewall changes too.
+
+**Over SSH:**
+
+```sh
+sudo onw-firewall status   # settings, Wi-Fi mode, live rules with drop counters
+sudo onw-firewall show     # the ruleset that would be loaded
+sudo onw-firewall off      # emergency: remove the rules now (re-enable: sudo onw-firewall apply)
+sudo nano /etc/onw/firewall.conf && sudo onw-firewall apply
+```
+
 ## 7. USB Ethernet (`usb0`)
 
 | Mode | Use it when | Commands |
@@ -379,6 +412,7 @@ journalctl -u NetworkManager -f                # live NM log
 - **Lost the Wi-Fi?** USB still works: `ssh user@192.168.5.1`, then `sudo onw-wifi ap`.
 - **Lost USB after an Ethernet change?** Use the hotspot (`192.168.4.1`) or the tailnet, and set Ethernet back to *Shared, 192.168.5.1/24*.
 - **Restore the image's stock profiles:** `nmcli connection show` to find their names, then `nmcli connection modify <name> connection.autoconnect yes`, and delete the `onw-*` profiles you don't want (`nmcli connection delete id onw-ap`).
+- **Locked out by the firewall?** Over USB or Tailscale (always allowed), or with local SSH: `sudo onw-firewall off`.
 - **Nothing works / page empty?** Open **`/diag.html`** (also linked from *System → Diagnostics* and from the "can't reach the API" banner), or run `sudo onw-doctor` over SSH. The page tests every API call from your browser, then runs the stick-side checks through its own small CGI script, so it still works if the main API is broken. Checks are marked PASS/WARN/FAIL with problems listed at the top. **Copy all** / **Download .txt** grab the whole report; MAC addresses and public IPs are masked unless you untick the box. It covers the service and port, an API self-test, profiles, devices, routes, DNS, internet reachability, IP forwarding, and Docker's firewall policy.
 - **Forms empty, mode shows "other (hotspot)"?** The image's profiles weren't adopted. Run `sudo ./install.sh adopt`.
 - **Hotspot/USB clients get no internet, but the stick does?** If Docker is installed, it sets the firewall's `FORWARD` policy to `DROP`, which blocks NetworkManager's sharing. Allow the shared interfaces through Docker's `DOCKER-USER` chain (`doctor` prints the exact commands).
@@ -412,5 +446,7 @@ Add yourself to the group to use `nmcli` and `onw-wifi` without sudo: `sudo user
 **Config.** `/etc/onw.conf` is shell syntax, so every script ignores it unless it's owned by root and not group- or world-writable.
 
 **Secrets.** Passwords never come back in API responses, except the hotspot password for the QR code. They're masked as `********` in logs, and they don't stay on disk outside NetworkManager. `remote/onw-switch` passes your password to curl on stdin, so it never appears in `ps`.
+
+**Firewall.** Inbound traffic from mobile data and joined Wi-Fi is dropped except what you allow (§6c). Root applies firewall changes after validating the web user's request; the web user can't load rules itself.
 
 **Diagnostics.** `/diag.html` runs as `onw`, so it skips firewall checks. Run `sudo onw-doctor` over SSH for the full report.

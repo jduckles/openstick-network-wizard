@@ -42,6 +42,8 @@ summary h3{margin:0;font-size:16px;font-weight:600;white-space:nowrap}summary .s
 .pill{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
 .pill:empty{display:none}.pill.on{color:var(--acc);border-color:var(--acc)}.pill.warn{color:var(--warn);border-color:var(--warn)}.pill.dirty{color:var(--warn);border-color:var(--warn)}
 .body{padding:0 16px 16px}
+.fwg{border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin-top:12px}.fwg legend{padding:0 4px;margin:0}
+#f-fw.off .fwg,#f-fw.off>label.chk:not(:first-child){opacity:.55}
 label{display:block;margin:12px 0 0;font-size:13px;color:var(--mut)}
 label>input,label>select{margin-top:4px}
 input,select{width:100%;padding:10px 11px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
@@ -183,6 +185,26 @@ dialog::backdrop{background:#0007}dialog h2{margin:0 0 8px;font-size:19px}dialog
   <div class="acts"><button>Apply</button></div>
  </form></div></details>
 
+<details id="d-fw"><summary><h3>Firewall</h3><span class="s" id="s-fw"></span><span class="pill" id="p-fw"></span></summary><div class="body">
+ <p class="hint" id="fw-none" hidden>The firewall isn't installed. Re-run <code>sudo sh install.sh</code>.</p>
+ <form data-a="fw" id="f-fw">
+  <label class="chk"><input type="checkbox" name="enabled" value="1">Firewall on</label>
+  <fieldset class="fwg"><legend>From the internet: mobile data, and a Wi-Fi network the stick has joined</legend>
+   <p class="hint" style="margin-top:0">Everything is blocked unless allowed here. Replies to the stick’s own connections always get through.</p>
+   <label class="chk"><input type="checkbox" name="tsudp" value="1">Tailscale direct connections (UDP 41641): faster than relays</label>
+   <label class="chk"><input type="checkbox" name="ping" value="1">Answer ping</label>
+   <label class="chk"><input type="checkbox" name="ssh" value="1">SSH (port 22): only with key-based login</label>
+   <label>Other open ports<input name="ports" placeholder="e.g. tcp:8080 udp:51820-51830" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+  </fieldset>
+  <fieldset class="fwg"><legend>Hotspot guests</legend>
+   <label class="chk"><input type="checkbox" name="hadmin" value="1">Can open this wizard and SSH to the stick</label>
+   <p class="hint">Untick when you share the hotspot: guests still get internet, and only USB and Tailscale can manage the stick.</p>
+  </fieldset>
+  <label class="chk"><input type="checkbox" name="wcwan" value="1">Treat a joined Wi-Fi network as the internet (block incoming)</label>
+  <p class="hint">USB and Tailscale are always allowed. Emergency switch over SSH: <code>sudo onw-firewall off</code></p>
+  <div class="acts"><button>Apply</button></div>
+ </form></div></details>
+
 <details id="d-dev"><summary><h3>Connected devices</h3><span class="s" id="s-dev"></span><span class="pill" id="p-dev">0</span></summary><div class="body">
  <table><thead><tr><th>Name</th><th>Address</th><th>Via</th><th>Seen</th></tr></thead><tbody id="devs"></tbody></table>
  <p class="hint" id="nodev">No devices have an address from the stick right now.</p></div></details>
@@ -317,6 +339,9 @@ function impact(p){
     return{t:'This will cut your Tailscale connection',b:'<p>You’re connected over Tailscale, which runs over mobile data. Turning it off leaves the stick with no internet.</p>',c:[['Try for 60 s',1,'Undone after 60 s unless you press Keep.']]};
   if(onTs&&p.a=='wifi_mode'&&/^wlan/.test(O.uplink)&&p.mode!='client'&&!O.lte_ip)
     return{t:'This will cut your Tailscale connection',b:'<p>The stick reaches the internet over the Wi-Fi network it joined, and mobile data is off.</p>',c:[['Try for 60 s',1,'Undone after 60 s unless you press Keep.']]};
+  if(onWifi&&p.a=='fw'&&p.enabled==1&&p.hadmin!=1&&O.wifi_mode=='hotspot')
+    return{t:'This will lock you out from the hotspot',b:`<p>You’re connected through the hotspot. With “Hotspot guests can open this wizard” off, this page stops answering you. You keep internet, but you can only manage the stick over USB or Tailscale.</p>`,
+      c:[['Try for 60 s',1,'Undone after 60 s unless you press Keep from USB or Tailscale.'],['Apply and keep',0,'No automatic undo.']]};
   if(onUsb&&p.a=='eth')
     return{t:'Your USB connection will restart',b:`<p>The page will drop for a few seconds.${p.ip&&p.mode!='dhcp'?` Then open <b>http://${esc(p.ip.split('/')[0])}/</b> and press <b>Keep</b>.`:''}</p>`,c:[['Apply (undo in 60 s unless kept)',1,'']]};
   return null;
@@ -376,7 +401,7 @@ async function watch(what,p,resumed){
           bar('warn',`Undone: ${esc(what)} (${why}). The previous settings are back.${h?'<br>'+h:''}`,{x:1,log,open:!h&&/failed/.test(t)});}
         else if(d[1]=='0'){bar('','Done: '+esc(what)+' ✓',{log});setTimeout(()=>{if(!busy)hideBar()},4000)}
         else{const h=explain(log);bar('err','That didn’t work: '+esc(what)+'.'+(h?'<br>'+h:' See the commands below.'),{x:1,log,open:!h})}
-        await load();overview();return}
+        await load();overview();fw();return}
       if(!/__RUNNING__/.test(t)&&n>=2){busy=false;done();hideBar();return}
       if(c&&!/__KEPT__/.test(t)){
         if(!confirmShown){confirmShown=true;
@@ -439,7 +464,7 @@ function ethMode(){const m=F('eth').elements.mode.value;$$('.m-static').forEach(
 F('eth').elements.mode.addEventListener('change',ethMode);
 $$('form').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();
   const p=Object.fromEntries(new FormData(f));p.a=f.dataset.a;const go=e.submitter&&e.submitter.name=='go'?e.submitter.value:null;if(go=='1')p.activate=1;
-  const what={wifi_client:go=='1'?`Join “${p.ssid}”`:`Save network “${p.ssid}”`,wifi_ap:`Hotspot “${p.ssid}”`+(go=='1'?' (switch to hotspot)':''),lte:'Mobile data settings',eth:'USB Ethernet: '+p.mode,ts:'Tailscale settings',ts_login:'Tailscale login'}[p.a];
+  const what={wifi_client:go=='1'?`Join “${p.ssid}”`:`Save network “${p.ssid}”`,wifi_ap:`Hotspot “${p.ssid}”`+(go=='1'?' (switch to hotspot)':''),lte:'Mobile data settings',eth:'USB Ethernet: '+p.mode,ts:'Tailscale settings',ts_login:'Tailscale login',fw:'Firewall '+(p.enabled==1?'on':'off')}[p.a];
   act(p,what);
 }));
 
@@ -523,6 +548,22 @@ $('#ts-suggest').onclick=async()=>{$('#ts-hint').textContent='Asking Tailscale�
 F('ts').addEventListener('change',e=>{const f=F('ts').elements;if(e.target.name=='adv'&&f.adv.checked)tsList('');if(e.target.name=='node'&&e.target.value)f.adv.checked=false});
 $('#d-ts').addEventListener('toggle',e=>{if(e.target.open)ts()});
 
+// ---------- firewall ----------
+let FW={};
+async function fw(){
+  try{FW=kv(await get({a:'fw'}))}catch(_){return}
+  const f=F('fw'),e=f.elements,inst=FW.installed=='yes';$('#fw-none').hidden=inst;f.hidden=!inst;
+  if(!inst){$('#s-fw').textContent='not installed';return}
+  const yes=k=>FW[k]=='yes';
+  e.enabled.checked=yes('ENABLED');e.ssh.checked=yes('WAN_SSH');e.ping.checked=FW.WAN_PING!='no';e.tsudp.checked=FW.TAILSCALE_UDP!='no';
+  e.hadmin.checked=FW.HOTSPOT_ADMIN!='no';e.wcwan.checked=FW.WIFI_CLIENT_IS_WAN!='no';e.ports.value=FW.OPEN_PORTS||'';
+  f.classList.toggle('off',!e.enabled.checked);f.dataset.snap=snap(f);dirty();
+  const on=yes('ENABLED')&&FW.service=='active',open=[FW.TAILSCALE_UDP!='no'&&'Tailscale',FW.WAN_PING!='no'&&'ping',yes('WAN_SSH')&&'SSH',FW.OPEN_PORTS].filter(Boolean);
+  $('#s-fw').textContent=on?`internet blocked except ${open.join(', ')||'replies'}`+(FW.HOTSPOT_ADMIN=='no'?' · guests can’t manage':''):yes('ENABLED')?'enabled but not loaded':'off';
+  const p=$('#p-fw');if(!p.classList.contains('dirty')){p.textContent=on?'on':yes('ENABLED')?'not loaded':'off';p.className='pill '+(on?'on':'warn')}
+}
+F('fw').addEventListener('change',e=>{if(e.target.name=='enabled')F('fw').classList.toggle('off',!e.target.checked)});
+
 // ---------- system view ----------
 async function system(){
   $('#status').textContent=await get({a:'status'}).catch(()=>'unreachable');
@@ -537,7 +578,7 @@ $('#reboot').onclick=()=>act({a:'reboot'},'Reboot the stick');
 (async()=>{
   try{token=(await get({a:'token'})).trim()}catch(e){bar('err','Can’t reach the wizard on the stick. <a href="diag.html">Open diagnostics</a>',{x:1});return}
   if(token.startsWith('ERR')){bar('err',esc(token.slice(4))+' · <a href="diag.html">diagnostics</a>',{x:1});return}
-  route();await overview();await load().catch(()=>{});modes();summaries();ts();
+  route();await overview();await load().catch(()=>{});modes();summaries();ts();fw();
   const l=await get({a:'log'}).catch(()=>'');
   if(/__RUNNING__/.test(l))watch((l.match(/^__WHAT__ (.*)$/m)||[])[1]||'a change',{safe:/__CONFIRM__/.test(l)?1:0},true);
   setInterval(()=>{if(!document.hidden)overview()},5000);

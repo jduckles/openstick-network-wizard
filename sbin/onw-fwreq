@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# onw-fwreq FILE — ask the root firewall service to apply the settings in FILE
+# (KEY=VALUE lines, see onw-firewall). Runs as the web user: it writes
+# /run/onw/fw.req, which a systemd path unit hands to `onw-firewall request`
+# (root), then waits for the result. Exit 0 = applied.
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+RUN=/run/onw STATUS=/run/onw-fw/status WAIT=${ONW_FW_WAIT:-20}
+C=/etc/onw.conf
+[ -f $C ] && [ -n "$(find $C -maxdepth 0 -user root ! -perm /022 2>/dev/null)" ] && . $C
+[ -r "$1" ] || { echo "onw-fwreq: no settings file" >&2; exit 2; }
+serial=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
+# SERIAL first, so even a rejected request reports back under our serial
+rm -f "$RUN/fw.req"   # never write through whatever is there already
+{ echo "SERIAL=$serial"; grep -E '^[A-Z_]+=' "$1"; } > "$RUN/fw.req"
+i=0
+while [ $i -lt $((WAIT * 2)) ]; do
+  if [ -r "$STATUS" ] && read -r s rc msg < "$STATUS" && [ "$s" = "$serial" ]; then
+    echo "$msg"; exit "$rc"
+  fi
+  sleep 0.5; i=$((i+1))
+done
+echo "onw-fwreq: the firewall service didn't answer (is openstick-network-wizard-firewall.path active?)" >&2
+exit 1

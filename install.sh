@@ -7,6 +7,7 @@
 #   sudo ./install.sh adopt        take over the image's existing hotspot/LTE profiles
 #   sudo ./install.sh doctor       print a diagnostic report
 #   sudo ./install.sh uninstall
+#   sudo onw-firewall off          emergency: drop the wizard's firewall rules now
 # Re-running keeps the existing password and port. Overrides: PORT=, ONW_PASS=,
 # ONW_USER= (web login name), ONW_ADOPT=0, ONW_CONNCHECK=0.
 #
@@ -18,6 +19,9 @@ set -e
 PREFIX=/opt/openstick-network-wizard ONW_USER=${ONW_USER:-admin}
 UNIT=/etc/systemd/system/openstick-network-wizard.service
 SUNIT=/etc/systemd/system/openstick-network-wizard-sampler.service   # old versions only
+FWUNIT=/etc/systemd/system/openstick-network-wizard-firewall.service
+RQUNIT=/etc/systemd/system/openstick-network-wizard-fwreq
+DISPATCH=/etc/NetworkManager/dispatcher.d/90-onw-firewall
 RULE=/etc/polkit-1/rules.d/50-openstick-network-wizard.rules
 SVCUSER=onw GROUP=netadmin
 [ -n "$PORT" ] || PORT=$(sed -n 's/.* -p \([0-9]*\) .*/\1/p' "$UNIT" 2>/dev/null)
@@ -63,20 +67,23 @@ tailscale)
   tailscale ip -4 | sed 's/^/tailnet address: /'
   exit 0;;
 uninstall)
-  systemctl disable --now openstick-network-wizard openstick-network-wizard-sampler 2>/dev/null || true
-  rm -rf "$PREFIX" "$UNIT" "$SUNIT" "$RULE" /run/onw
-  rm -f /usr/local/sbin/onw-wifi /usr/local/sbin/onw-apply /usr/local/sbin/onw-doctor /usr/local/sbin/onw-gate /usr/local/sbin/onw-sampler
+  systemctl disable --now openstick-network-wizard openstick-network-wizard-sampler \
+    openstick-network-wizard-firewall openstick-network-wizard-fwreq.path 2>/dev/null || true
+  command -v nft >/dev/null && nft delete table inet onw 2>/dev/null || true
+  rm -rf "$PREFIX" "$UNIT" "$SUNIT" "$FWUNIT" "$RQUNIT.path" "$RQUNIT.service" "$DISPATCH" "$RULE" /run/onw /run/onw-fw
+  rm -f /usr/local/sbin/onw-wifi /usr/local/sbin/onw-apply /usr/local/sbin/onw-doctor /usr/local/sbin/onw-gate /usr/local/sbin/onw-sampler /usr/local/sbin/onw-firewall /usr/local/sbin/onw-fwreq
   command -v tailscale >/dev/null && tailscale set --operator= 2>/dev/null || true
   userdel "$SVCUSER" 2>/dev/null || true
   groupdel "$GROUP" 2>/dev/null || true
   systemctl daemon-reload
-  echo "removed (kept /etc/onw.conf and the onw-* NetworkManager profiles)"; exit 0;;
+  echo "removed (kept /etc/onw.conf, /etc/onw/firewall.conf and the onw-* NetworkManager profiles)"; exit 0;;
 esac
 
 # ---- dependencies -------------------------------------------------------------
 need=
 command -v busybox >/dev/null || need="$need busybox"
 command -v flock   >/dev/null || need="$need util-linux"
+command -v nft     >/dev/null || need="$need nftables"     # only the nft tool; nftables.service stays off
 { [ -x /usr/lib/polkit-1/polkitd ] || command -v pkaction >/dev/null; } || need="$need polkitd"
 [ -z "$need" ] || { echo "installing:$need"; apt-get install -y --no-install-recommends $need; }
 BB=$(command -v busybox)
@@ -94,7 +101,7 @@ install -m 644 www/index.html www/diag.html www/qr.js "$PREFIX/www/"
 rm -f "$PREFIX/www/chart.js"
 if [ -f VERSION ]; then install -m 644 VERSION "$PREFIX/VERSION"; else git describe --tags --always 2>/dev/null > "$PREFIX/VERSION" || echo dev > "$PREFIX/VERSION"; fi
 install -m 755 www/cgi-bin/api www/cgi-bin/diag "$PREFIX/www/cgi-bin/"
-install -m 755 sbin/onw-wifi sbin/onw-apply sbin/onw-doctor sbin/onw-gate /usr/local/sbin/
+install -m 755 sbin/onw-wifi sbin/onw-apply sbin/onw-doctor sbin/onw-gate sbin/onw-firewall sbin/onw-fwreq /usr/local/sbin/
 [ "${ONW_ADOPT:-1}" = 1 ] && adopt
 
 # ---- web password (kept on re-install) ----------------------------------------
@@ -156,6 +163,87 @@ if [ "${ONW_CONNCHECK:-1}" = 1 ] && [ ! -f "$CC" ] && ! grep -qs '^\[connectivit
   echo "enabled NetworkManager connectivity checking ($CC)"
 fi
 
+# ---- firewall (root side) -------------------------------------------------------
+install -d -m 755 /etc/onw
+[ -f /etc/onw/firewall.conf ] || cat > /etc/onw/firewall.conf <<'EOF'
+# OpenStick Network Wizard firewall (yes/no values; OPEN_PORTS like: tcp:8080 udp:51820-51830)
+ENABLED=yes
+WAN_SSH=no
+WAN_PING=yes
+TAILSCALE_UDP=yes
+HOTSPOT_ADMIN=yes
+WIFI_CLIENT_IS_WAN=yes
+OPEN_PORTS=
+EOF
+chown root:root /etc/onw/firewall.conf; chmod 644 /etc/onw/firewall.conf
+FWHARDEN='NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native'
+cat > "$FWUNIT" <<EOF
+[Unit]
+Description=OpenStick Network Wizard firewall (nftables table inet onw)
+Wants=network-pre.target
+Before=network-pre.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/onw-firewall apply
+ExecReload=/usr/local/sbin/onw-firewall apply
+ExecStop=/usr/local/sbin/onw-firewall off
+CapabilityBoundingSet=CAP_NET_ADMIN
+$FWHARDEN
+
+[Install]
+WantedBy=multi-user.target
+EOF
+# The web user (onw) asks for changes by writing /run/onw/fw.req; this root
+# unit validates and applies them, then reports in /run/onw-fw/status.
+cat > "$RQUNIT.path" <<EOF
+[Unit]
+Description=OpenStick Network Wizard firewall change requests
+
+[Path]
+PathExists=/run/onw/fw.req
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > "$RQUNIT.service" <<EOF
+[Unit]
+Description=OpenStick Network Wizard firewall change request
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/onw-firewall request
+RuntimeDirectory=onw-fw
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ReadWritePaths=/etc/onw /run/onw
+# read and remove the request in onw's private directory, load nft rules
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE
+$FWHARDEN
+EOF
+# Re-apply when Wi-Fi changes between hotspot and client (they're different zones).
+install -d -m 755 "${DISPATCH%/*}"
+cat > "$DISPATCH" <<'EOF'
+#!/bin/sh
+# OpenStick Network Wizard: re-apply the firewall when an interface goes up or down
+case "$2" in up|down) systemctl try-reload-or-restart --no-block openstick-network-wizard-firewall.service ;; esac
+exit 0
+EOF
+chmod 755 "$DISPATCH"
+
 # ---- services -------------------------------------------------------------------
 HARDEN='UMask=0077
 RuntimeDirectory=onw
@@ -199,8 +287,9 @@ if [ -f "$SUNIT" ]; then systemctl disable --now openstick-network-wizard-sample
 rm -f /usr/local/sbin/onw-sampler
 rm -rf /run/onw                     # may hold root-owned files from older versions
 systemctl daemon-reload
-systemctl enable openstick-network-wizard >/dev/null 2>&1
-systemctl restart openstick-network-wizard
+systemctl enable openstick-network-wizard openstick-network-wizard-firewall openstick-network-wizard-fwreq.path >/dev/null 2>&1
+systemctl restart openstick-network-wizard openstick-network-wizard-fwreq.path
+systemctl restart openstick-network-wizard-firewall || echo "warning: firewall failed to load; see: journalctl -u openstick-network-wizard-firewall (emergency: sudo onw-firewall off)"
 U="http://192.168.5.1$( [ "$PORT" = 80 ] || echo ":$PORT" )"
 echo "OpenStick Network Wizard $(cat "$PREFIX/VERSION" 2>/dev/null) running as user $SVCUSER on port $PORT: $U/   (diagnostics: $U/diag.html)"
 echo "tip: add yourself to '$GROUP' to run nmcli/onw-wifi without sudo: sudo usermod -aG $GROUP \$USER"

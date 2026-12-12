@@ -7,8 +7,8 @@
 # operator setting. It never runs a shell on request data: every change is a
 # list of argv lines (do / undo / commit) executed by onw-apply without eval.
 #
-# GET  ?a=token|overview|sig|status|get|scan|log|appsk|ts|ts_suggest
-# POST a=wifi_ap|wifi_client|wifi_mode|lte|eth|ts|ts_login|reboot|confirm|undo  (+ t=<token>, safe=1)
+# GET  ?a=token|overview|sig|fw|status|get|scan|log|appsk|ts|ts_suggest
+# POST a=wifi_ap|wifi_client|wifi_mode|lte|eth|ts|fw|ts_login|reboot|confirm|undo  (+ t=<token>, safe=1)
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 WIFI_IF=wlan0 ETH_IF=usb0 RUN=/run/onw DRYRUN=0
@@ -236,6 +236,24 @@ ts_set() {
   start
 }
 
+FWKEYS='ENABLED|WAN_SSH|WAN_PING|TAILSCALE_UDP|HOTSPOT_ADMIN|WIFI_CLIENT_IS_WAN|OPEN_PORTS'
+fw_set() { # firewall changes go to the root service via onw-fwreq; undo re-requests the old settings
+  [ -x /usr/local/sbin/onw-firewall ] || die "firewall not installed (re-run install.sh)"
+  yn() { if [ "$(f "$1")" = 1 ]; then echo yes; else echo no; fi; }
+  ports=$(f ports | tr ',' ' ' | tr -s ' '); ports=${ports# }; ports=${ports% }
+  for p in $ports; do is "$p" '(tcp|udp):[0-9]{1,5}(-[0-9]{1,5})?' || die "bad port '$p' (use tcp:8080 or udp:51820-51830)"; done
+  [ ${#ports} -le 200 ] || die "too many open ports"
+  plan
+  grep -E "^($FWKEYS)=" /etc/onw/firewall.conf 2>/dev/null > "$RUN/fw.prev"
+  [ -s "$RUN/fw.prev" ] || echo "ENABLED=no" > "$RUN/fw.prev"
+  { echo "ENABLED=$(yn enabled)"; echo "WAN_SSH=$(yn ssh)"; echo "WAN_PING=$(yn ping)"; echo "TAILSCALE_UDP=$(yn tsudp)"
+    echo "HOTSPOT_ADMIN=$(yn hadmin)"; echo "WIFI_CLIENT_IS_WAN=$(yn wcwan)"; echo "OPEN_PORTS=$ports"; } > "$RUN/fw.new"
+  WHAT="Firewall: $( [ "$(f enabled)" = 1 ] && echo on || echo off)"
+  DO onw-fwreq "$RUN/fw.new"
+  UNDO onw-fwreq "$RUN/fw.prev"
+  start
+}
+
 # ---- read-only views --------------------------------------------------------
 status() {
   hdr
@@ -325,6 +343,10 @@ case $REQUEST_METHOD:$(f a) in
   GET:get)      get;;
   GET:log)      hdr; cat "$RUN/log" 2>/dev/null; echo "__NOW__ $(date +%s)"; running && echo "__RUNNING__";;
   GET:overview) overview;;
+  GET:fw)       hdr; grep -E "^($FWKEYS)=" /etc/onw/firewall.conf 2>/dev/null
+                echo "installed=$([ -x /usr/local/sbin/onw-firewall ] && echo yes || echo no)"
+                echo "service=$(systemctl is-active openstick-network-wizard-firewall 2>/dev/null)"
+                [ -r /run/onw-fw/status ] && echo "last=$(cut -d' ' -f2- /run/onw-fw/status)";;
   GET:sig)      hdr  # cheap, for "aim mode"
                 mmcli -m any -K 2>/dev/null | sed -n 's/^modem\.generic\.signal-quality\.value  *: */lte=/p'
                 mmcli -m any --signal-get -K 2>/dev/null | sed -n -e 's/^modem\.signal\.lte\.rsrp  *: */rsrp=/p' -e 's/^modem\.signal\.lte\.snr  *: */sinr=/p'
@@ -337,7 +359,7 @@ case $REQUEST_METHOD:$(f a) in
     [ "$(f t)" = "$TOKEN" ] || die "bad token, reload the page"
     case $(f a) in
       wifi_ap) wifi_profile ap;; wifi_client) wifi_profile client;; wifi_mode) wifi_mode;;
-      lte) lte;; eth) eth;; ts) ts_set;;
+      lte) lte;; eth) eth;; ts) ts_set;; fw) fw_set;;
       ts_login) command -v tailscale >/dev/null || die "tailscale is not installed"
                 WHAT="Tailscale login"; plan; DO tailscale login --timeout=180s; start;;
       reboot)   WHAT="Reboot"; plan; DO systemctl reboot; start;;

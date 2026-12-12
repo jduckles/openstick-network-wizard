@@ -155,6 +155,20 @@ fi
 for lf in /var/lib/NetworkManager/dnsmasq-*.leases; do [ -r "$lf" ] && echo "leases $(basename "$lf"): $(wc -l < "$lf")"; done
 pgrep -a dnsmasq 2>/dev/null | cut -c1-160
 
+h "firewall"
+if [ -x /usr/local/sbin/onw-firewall ]; then
+  grep -v '^#' /etc/onw/firewall.conf 2>/dev/null | sed 's/^/  /'
+  en=$(sed -n 's/^ENABLED=//p' /etc/onw/firewall.conf 2>/dev/null)
+  systemctl is-active -q openstick-network-wizard-firewall 2>/dev/null && pass "firewall service active" || { [ "$en" = no ] && echo "firewall disabled in config" || fail "firewall service not active (journalctl -u openstick-network-wizard-firewall)"; }
+  systemctl is-active -q openstick-network-wizard-fwreq.path 2>/dev/null && pass "firewall request watcher active" || fail "firewall request watcher not active: the web UI can't change firewall settings"
+  [ -r /run/onw-fw/status ] && echo "last request: $(cut -d' ' -f2- /run/onw-fw/status)"
+  if [ $ROOT = 1 ]; then
+    if nft list table inet onw >/dev/null 2>&1; then pass "nftables table inet onw loaded"
+      nft list table inet onw | grep -E 'counter packets|jump' | sed 's/^\s*/  /'
+    else [ "$en" = no ] || warn "firewall enabled but no rules loaded"; fi
+  else echo "(rules and drop counters: sudo onw-firewall status)"; fi
+else warn "firewall not installed (older install? re-run install.sh)"; fi
+
 h "Tailscale"
 if has tailscale; then
   bs=$(tailscale status --json 2>/dev/null | sed -n 's/.*"BackendState": *"\([^"]*\)".*/\1/p' | head -n1)
