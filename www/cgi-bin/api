@@ -153,7 +153,8 @@ wifi_profile() { # $1 = ap|client
   UNDO nmcli radio wifi "$(onoff "$(nmcli radio wifi)")"
   keep_type wifi
   replace "$name" "$@"
-  if [ "$(f activate)" = 1 ]; then DO onw-wifi "$kind"
+  if [ "$(f activate)" = 1 ]; then
+    if [ $kind = client ] && [ "$(f fallback)" != 1 ]; then DO onw-wifi client --no-fallback; else DO onw-wifi "$kind"; fi
   elif [ "$active" = "$name" ]; then DO nmcli --wait 30 connection up id "$name"; fi
   start
 }
@@ -305,6 +306,8 @@ overview() { # live dashboard data, key=value lines
     echo "up_if=$up"; echo "up_rx=$(cat "/sys/class/net/$up/statistics/rx_bytes")"; echo "up_tx=$(cat "/sys/class/net/$up/statistics/tx_bytes")"
   fi
   echo "dry=$DRYRUN"
+  echo "version=$(cat /opt/openstick-network-wizard/VERSION 2>/dev/null)"
+  echo "fw_mode=$(sed -n 's/^MODE=//p' /etc/onw/firewall.conf 2>/dev/null)"
   echo "inet=$(nmcli -t -f CONNECTIVITY general 2>/dev/null)"
   echo "wifi_sig=$(awk -v i="$WIFI_IF:" '$1==i{gsub(/\./,"",$3); if($3+0>0) printf "%d", ($3>70?70:$3)*100/70}' /proc/net/wireless 2>/dev/null)"
   onw-wifi status 2>/dev/null | sed -n 's/^mode: */wifi_mode=/p'

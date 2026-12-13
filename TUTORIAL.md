@@ -45,7 +45,7 @@ sudo nmcli connection up onw-lte
 ping -c 2 github.com
 ```
 
-(The wizard takes over this `onw-lte` profile later; its Mobile data card rewrites it with whatever you choose.)
+(The wizard takes over this `onw-lte` profile later; its Mobile data settings rewrite it with whatever you choose.)
 
 ### 1b. Install the wizard
 
@@ -82,7 +82,7 @@ sudo ./install.sh tailscale
 
 This runs Tailscale's official installer (`curl -fsSL https://tailscale.com/install.sh | sh`, which adds their apt repository for the stick's Debian release). It turns on IP forwarding so the stick can later act as an exit node, enables `tailscaled`, and runs `tailscale up --hostname openstick --ssh`. It prints a **login URL**: open it on any device and approve the stick. With Tailscale SSH on, `ssh user@openstick` works from anywhere on your tailnet, over LTE.
 
-Unattended (no URL to click): generate an auth key in the Tailscale admin console and run `TS_AUTHKEY=tskey-… sudo ./install.sh tailscale`. `TS_HOSTNAME=…` changes the name. You can also install Tailscale later and log in from the wizard's **Tailscale** card.
+Unattended (no URL to click): generate an auth key in the Tailscale admin console and run `TS_AUTHKEY=tskey-… sudo ./install.sh tailscale`. `TS_HOSTNAME=…` changes the name. You can also install Tailscale later and log in from the wizard's **Tailscale** area.
 
 Tailscale's own manual steps, if you'd rather not use the helper:
 
@@ -135,33 +135,41 @@ So a typo in the USB address or a wrong APN can't lock you out for good. The Wi-
 
 ### The page
 
-Everything is on one page. **System** (top right) holds the status dump, the last change log, diagnostics and reboot.
+Everything is one page. It adapts to the screen:
 
-1. **Status banner:** "Online via mobile data · mobile data on standby", "Wi-Fi needs a sign-in page", "Connected, but no internet", or "Offline". It uses NetworkManager's connectivity check, so it reports real internet access rather than just the presence of a route. The line under it shows the operator and signal, Wi-Fi mode and SSID, hotspot devices, your Tailscale IP, how *you* are connected, and live upload/download speed. The speed comes from the uplink's byte counters between two status polls. The dot top right says **live** or **updated N s ago**, turns amber after 12 s without data, and red after 30 s.
-2. **Aim** (button in the status banner): for finding the best spot for the stick. It polls the modem every 2 s for up to 3 minutes and shows:
-   - big numbers for signal %, RSRP (dBm) and SINR (dB), each graded Good/Fair/Poor in words
-   - the best reading so far, and how long ago it was
-   - "▲ 4 dB better than where you started"
-   RSRP is the guide when the modem reports it. Otherwise it falls back to the signal %.
-3. **Mode switches:** tap **Hotspot / Join network / Off** or mobile data **On / Off**, and the change applies straight away.
-   - **Join network with nothing saved:** the Join card opens instead, with a scan.
-   - **Disconnect warning:** if the change would cut the link you're using (e.g. you're on the hotspot), a dialog says so and offers **Try for 60 s** (undone unless someone presses Keep) or **Apply and keep**.
-4. **Cards:** each shows a one-line summary and a status pill. Open one to edit it.
-   - **Unsaved edits:** the pill turns to *unsaved*, and the Apply buttons stick to the bottom of the screen.
-   - **Wi-Fi cards:** offer **Save & join** / **Save & use hotspot**, or **Save only**.
-5. **Bottom bar:** says what's being applied (plain text, no animation), then **"New settings are on: … Keep them? Undoing in 42 s"** with **Keep** and **Undo now**.
+- **Desktop (1000 px and wider):** a console. The left rail holds the status, the mode switches and a list of areas; the right side shows one area's settings at a time.
+- **Phone and tablet:** the status shrinks to a strip that stays at the top while you scroll. Areas are tiles showing their live state (e.g. "Standard · 1 forward"). Tapping one opens its settings in a bottom sheet.
+
+Every area has an address you can bookmark or share: `#hotspot`, `#mobile`, `#tailscale`, `#firewall`, `#devices`, `#usb`, `#system`, and `#join`, which opens the Wi-Fi picker. On a keyboard, press **/** or **Ctrl-K** and type a word ("apn", "forward", "password") to jump straight there.
+
+1. **Status:** "Online via mobile data", "Wi-Fi needs a sign-in page", "Connected, no internet", or "Offline". It uses NetworkManager's connectivity check, so it reports real internet access rather than just the presence of a route.
+   - **Details:** on desktop it lists mobile operator and signal, Wi-Fi mode and SSID, hotspot devices, your Tailscale IP and live upload/download speed; on a phone the same facts fit on one line. The speed comes from the uplink's byte counters between two status polls.
+   - **How you're connected:** a chip says "You're connected via USB", or warns "You're on the hotspot: Wi-Fi changes disconnect you".
+   - **Freshness:** the dot at the top says **live** or **N s ago**, turns amber after 12 s without data, and red after 30 s.
+2. **Aim** (button beside the status): for finding the best spot for the stick. It polls the modem every 2 s for up to 5 minutes.
+   - **The big number:** RSRP in dBm when the modem reports it (closer to zero is stronger), otherwise signal %. It's graded Poor/Fair/Good/Excellent in words.
+   - **Trend:** "4 dB better than where you started", plus the best reading so far, bars and SINR.
+   - **On a phone:** it fills the screen so you can read it at arm's length, and buzzes on each new best (where the phone supports vibration). Browsers only keep the screen awake on https pages, so over plain http the page tells you to keep it on yourself.
+3. **Mode switches:**
+   - **Hotspot** and **Off** apply straight away. Hotspot with nothing set up opens the Hotspot settings instead.
+   - **Join Wi-Fi** opens a scan list, name and password right under the switch. Pick a network and the button becomes **Join “that network”**. *If it can't be joined, bring the hotspot back* is ticked by default. **Save only** stores it without switching; **Cancel** closes the picker.
+   - **Disconnect warning:** if the change would cut the link you're using (e.g. you're on the hotspot), a dialog says so and offers **Try for 60 s** (undone unless someone presses Keep), with *Apply without undo* as a small link.
+4. **Settings areas:** each tile shows a summary and a status pill. Each area has its own **Apply**.
+   - **Unsaved edits:** the pill turns to *unsaved* and Apply sticks to the bottom of the sheet. Leaving an area with unsaved edits says so in the bottom bar.
+   - **Hotspot:** **Apply** while the hotspot is on; **Apply and turn on hotspot** or **Save only** while it's off.
+5. **Bottom bar:** says what's being applied (plain text, no animation), then **"New settings are on: … Keep them? Undoing in 42 s"** with **Keep** and **Undo now**. It always ends by saying how the change ended: done, undone (and why), or failed (with advice).
    - **If the page loses contact:** it says whether that was expected, and where to reconnect (hotspot name, USB address, Tailscale).
    - **Opening the page from another device mid-change** shows "A change is waiting for you", so you can Keep it from there.
 
 Accessibility:
 - The mode switches are real radio groups, so they work with a keyboard and screen reader.
 - Every field has a linked label, and scan results are buttons with spoken descriptions.
-- The status banner and bottom bar are live regions.
+- The status and bottom bar are live regions. The undo countdown is announced at 30 s and 10 s, not every second.
 - Signal never relies on colour alone, and animations stop under *reduce motion*.
 
 ## 3. LTE
 
-**In the UI:** in the *LTE* section, tick *Mobile data on* and enter your carrier's APN. Leaving the APN blank asks NetworkManager to look it up from its mobile-broadband database. Add a username, password or SIM PIN only if your carrier or SIM needs them. Then click **Apply LTE**.
+**In the UI:** open **Mobile data** and enter your carrier's APN. Leaving the APN blank asks NetworkManager to look it up from its mobile-broadband database. Add a username, password or SIM PIN only if your carrier or SIM needs them. Then press **Apply**. The *Mobile data* switch turns it on or off.
 
 **The commands it runs:**
 
@@ -186,10 +194,10 @@ nmcli --wait 90 connection up id onw-lte
 
 ## 4. Wi-Fi hotspot
 
-**In the UI:** under *Hotspot*, fill in SSID, a WPA2 password (8–63 characters; **Generate** makes a readable 12-character one like `k7Pq-x3Ma-9tRe`), channel, and the hotspot address (default `192.168.4.1/24`). Tick *Switch to hotspot mode now* if you want it on straight away, then click **Save hotspot**.
+**In the UI:** under *Hotspot*, fill in SSID, a WPA2 password (8–63 characters; **Generate** makes a readable 12-character one like `k7Pq-x3Ma-9tRe`), channel, and the hotspot address (default `192.168.4.1/24`). Then press **Apply and turn on hotspot**, or **Save only** to keep your current Wi-Fi mode.
 
-- **Least busy** picks between channels 1, 6 and 11 (the only ones that don't overlap) using the last scan. It weights nearby access points by signal strength and tells you how many overlap the pick. Run a scan from client mode first; scans are thin while the hotspot runs.
-- **Share (QR)** shows a standard Wi-Fi QR code (`WIFI:T:WPA;S:…;P:…;;`). Phone cameras join the hotspot straight from it. The Overview's Wi-Fi card has the same button while the hotspot is on.
+- **Least busy** picks between channels 1, 6 and 11 (the only ones that don't overlap) using the last scan. It weights nearby access points by signal strength and tells you how many overlap the pick. It needs a scan first (choose **Join Wi-Fi** to run one); scans are thin while the hotspot runs.
+- **Share (QR)** shows a standard Wi-Fi QR code (`WIFI:T:WPA;S:…;P:…;;`). Phone cameras join the hotspot straight from it. 
 
 ```sh
 nmcli connection add type wifi ifname wlan0 con-name onw-ap \
@@ -209,7 +217,7 @@ onw-wifi ap
 
 ## 5. Wi-Fi client
 
-**In the UI:** the **Join a Wi-Fi network** card scans when you open it (or press **Scan**). It lists nearby networks strongest first, with signal bars, security, channel, and "· 3 APs" where several access points share a name. It also marks the network you're **connected** to and the one that's **saved**. Click a network: the name and security fill in and the cursor jumps to the password. For a hidden network, click the *hidden network* row (or just type the name) and tick *Hidden network*. Then **Save & join**.
+**In the UI:** choosing **Join Wi-Fi** scans straight away (or press **Scan again**). It lists nearby networks strongest first, with signal bars, security, channel, and "· 3 APs" where several access points share a name. It also marks the network you're **connected** to and the one that's **saved**. Click a network: the name and security fill in and the cursor jumps to the password. For a hidden network, click the *hidden network* row (or just type the name) and tick *Hidden network*. Then press **Join “…”**.
 
 WPA3-only networks are shown greyed out. The client profile uses WPA2/WPA-Personal (`wpa-psk`), which WPA2/WPA3 "transition" networks also accept.
 
@@ -328,7 +336,7 @@ What follows from that:
 
 ## 6b. Tailscale exit nodes
 
-The **Tailscale** card shows whether the stick is connected to your tailnet, its tailnet name, and the exit node in use. Your Tailscale IP is also in the status banner.
+The **Tailscale** area shows whether the stick is connected to your tailnet, its tailnet name, and the exit node in use. Your Tailscale IP is also in the status banner.
 
 **Choosing an exit node:** the list shows every peer that offers itself as an exit node. Your own machines come first, then Mullvad locations with country flags and city if your tailnet has the Mullvad add-on. Offline nodes are greyed out, and there's a filter box. **Suggest best** asks Tailscale (`tailscale exit-node suggest`) and selects its pick. Choose **None** to go straight out the local uplink again. Then **Apply**:
 
@@ -343,11 +351,11 @@ tailscale set --exit-node=                       # back to "None"
 
 **Offering the stick as an exit node:** tick *Offer this stick as an exit node* (`tailscale set --advertise-exit-node=true`), then approve it under *Edit route settings* in the Tailscale admin console. Your other devices can then send their internet traffic out through the stick's LTE or Wi-Fi uplink. `install.sh tailscale` already enabled the IP forwarding this needs. A node can't use an exit node and offer one at the same time, so the page untangles the two options for you.
 
-**Not logged in?** The card offers **Log in to Tailscale**, which runs `tailscale login`. The approval link appears in the bottom bar's command output; open it on any device.
+**Not logged in?** It offers **Log in to Tailscale**, which runs `tailscale login`. The approval link appears in the bottom bar's command output; open it on any device.
 
 ## 6c. Firewall, port forwarding and DMZ
 
-The **Firewall** card controls what may reach the stick, and what gets passed through to devices behind it.
+The **Firewall** area controls what may reach the stick, and what gets passed through to devices behind it.
 
 ### Modes
 
@@ -359,7 +367,7 @@ The **Firewall** card controls what may reach the stick, and what gets passed th
 | **Custom** | your choice: Tailscale UDP 41641, ping, SSH, extra open ports | your choice |
 | **Off** | nothing blocked | everything |
 
-USB and Tailscale can always manage the stick. Replies to the stick's own connections, DHCP and essential ICMP always get through. If you pick a mode that blocks hotspot guests while you're on the hotspot, the page warns you'll be locked out and offers *Try for 60 s*.
+USB and Tailscale can always manage the stick. Replies to the stick's own connections, DHCP and essential ICMP always get through. The page shows Standard, Guest hotspot and Locked down as a switch; Custom and Off are under *More modes*. If you pick a mode that blocks hotspot guests while you're on the hotspot, the page warns you'll be locked out and offers *Try for 60 s*.
 
 | Zone | Interfaces |
 |---|---|
@@ -369,7 +377,7 @@ USB and Tailscale can always manage the stick. Replies to the stick's own connec
 
 ### Port forwarding
 
-Each forward passes a port on the stick through to a device on the hotspot or USB: **protocol · outside port (or range) → device · device port**. Connected devices are offered as targets, and leaving the device port blank keeps the same port. Choose where connections may come from:
+Each forward passes a port on the stick through to a device on the hotspot or USB, and reads as a sentence: **Stick tcp port 8080 to 192.168.4.50 port 80**. The stick port can be a range (6000-6010). Connected devices are offered as targets, and leaving the device port blank keeps the same port. Choose where connections may come from:
 - **The internet side:** mobile data, and a Wi-Fi network the stick has joined.
 - **Tailscale:** e.g. reach a camera on the hotspot from anywhere on your tailnet, at the stick's Tailscale address. Forwards from Tailscale can't take over the stick's own SSH, wizard or Tailscale ports; the stick refuses such rules.
 - **Both.**

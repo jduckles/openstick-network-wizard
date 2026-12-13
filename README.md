@@ -65,15 +65,13 @@ Update: download the new release and run its `install.sh`, or `git pull && sudo 
 One page that answers "am I online?" and lets you act straight away:
 
 - **Status at a glance:** "Online via mobile data", "Wi-Fi needs a sign-in page" or "Offline". It shows the operator, signal, Wi-Fi mode, devices, Tailscale and live upload/download speed, plus an "updated N s ago" marker that warns when the data goes stale.
-- **Aim mode:** while you position the stick, big live readings of signal %, RSRP and SINR, each graded Good/Fair/Poor, with the best reading so far and whether you're doing better or worse than where you started. Updates every 2 s.
-- **Mode switches that apply on tap:** Wi-Fi *Hotspot / Join network / Off* and Mobile data *On / Off*.
-- **Expandable cards:**
-  - Join a Wi-Fi network (scan list)
-  - Hotspot (QR share, password generator, least-busy channel)
-  - Mobile data (APN, PIN, roaming, Wi-Fi-vs-mobile preference)
-  - USB Ethernet
-  - Tailscale exit nodes (your own or Mullvad)
-  - Connected devices
+- **Aim mode:** one huge live number while you position the stick (RSRP in dBm, or signal %), graded Poor/Fair/Good, with "+4 dB better than where you started" and the best reading so far. Full screen on a phone, with a buzz on each new best.
+- **Mode switches:** Wi-Fi *Hotspot / Join Wi-Fi / Off* and Mobile data *On / Off*. Hotspot and Off apply on tap; *Join Wi-Fi* opens a scan list and password right under the switch, and the button names the network ("Join “Cafe”").
+- **Fits the screen:**
+  - **Desktop:** a console. Status, switches and a list of areas stay in a left rail, and one area's settings fill the right.
+  - **Phone:** a slim status strip that stays on top, a grid of tiles with live state, and settings in a bottom sheet with Apply always in reach.
+  - **Areas:** Hotspot (QR share, password generator, least-busy channel), Mobile data, Tailscale exit nodes (your own or Mullvad), Firewall, Devices, USB Ethernet, System.
+  - **Deep links:** `#hotspot`, `#mobile`, `#tailscale`, `#firewall`, `#devices`, `#usb`, `#system` and `#join`. Press **/** or **Ctrl-K** to jump to any setting by keyword ("apn", "forward").
 - **Safe changes:**
   - **Before:** the page knows how you're connected, and warns before a change that would cut you off, with *Try for 60 s* or *Apply and keep*.
   - **After:** a bottom bar shows a live countdown with **Keep** / **Undo now**. Failed changes undo themselves.
@@ -82,7 +80,8 @@ One page that answers "am I online?" and lets you act straight away:
   - **DMZ:** an optional device that receives all other incoming traffic.
   - **Coexistence:** the rules live in their own nftables table, alongside NetworkManager, Docker and Tailscale. Changes get the 60 s undo.
 - **Who can reach it:** by default only USB, your tailnet, and the stick's own hotspot, never mobile data or a Wi-Fi network the stick has joined.
-- **System view:** status, last change, diagnostics and reboot.
+- **System:** version, addresses, last change, raw status, diagnostics and reboot.
+- **No dependencies:** one HTML file of about 75 KB (plus a QR encoder loaded only when you share), no build step, no web fonts.
 
 Command-line helpers:
 
