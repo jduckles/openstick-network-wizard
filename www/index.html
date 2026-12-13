@@ -43,7 +43,17 @@ summary h3{margin:0;font-size:16px;font-weight:600;white-space:nowrap}summary .s
 .pill:empty{display:none}.pill.on{color:var(--acc);border-color:var(--acc)}.pill.warn{color:var(--warn);border-color:var(--warn)}.pill.dirty{color:var(--warn);border-color:var(--warn)}
 .body{padding:0 16px 16px}
 .fwg{border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin-top:12px}.fwg legend{padding:0 4px;margin:0}
-#f-fw.off .fwg,#f-fw.off>label.chk:not(:first-child){opacity:.55}
+.modes{display:grid;gap:8px}
+.mode{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0;cursor:pointer;color:var(--fg)}
+.mode input{grid-row:span 2;width:20px;height:20px;min-height:0;margin:2px 0 0;accent-color:var(--acc)}.mode b{font-size:15px}.mode span{font-size:13px;color:var(--mut)}
+.mode:has(input:checked){border-color:var(--acc);background:var(--accbg)}.mode:has(input:focus-visible){outline:3px solid var(--acc)}
+.fwd{display:grid;grid-template-columns:76px 1fr 18px 1.6fr 1fr 44px;gap:6px;align-items:center;margin-top:8px}
+.fwd input,.fwd select{margin:0}.fwd .arrow{text-align:center;color:var(--mut)}.fwd .fx{padding:0;min-width:44px}
+.fwh{display:grid;grid-template-columns:76px 1fr 18px 1.6fr 1fr 44px;gap:6px;font-size:12px;color:var(--mut);margin-top:6px}
+.fromrow{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:10px}.fromrow label.chk{margin:0}
+@media(max-width:620px){.fwd{grid-template-columns:76px 1fr 52px 44px;grid-template-areas:"p e e x" "i i t t";padding:8px;border:1px solid var(--line);border-radius:10px}
+ .fwd .fp{grid-area:p}.fwd .fe{grid-area:e}.fwd .fx{grid-area:x}.fwd .fi{grid-area:i}.fwd .ft{grid-area:t}.fwd .arrow,.fwh{display:none}
+ .fromrow{flex-direction:column;align-items:flex-start}}
 label{display:block;margin:12px 0 0;font-size:13px;color:var(--mut)}
 label>input,label>select{margin-top:4px}
 input,select{width:100%;padding:10px 11px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
@@ -188,20 +198,48 @@ dialog::backdrop{background:#0007}dialog h2{margin:0 0 8px;font-size:19px}dialog
 <details id="d-fw"><summary><h3>Firewall</h3><span class="s" id="s-fw"></span><span class="pill" id="p-fw"></span></summary><div class="body">
  <p class="hint" id="fw-none" hidden>The firewall isn't installed. Re-run <code>sudo sh install.sh</code>.</p>
  <form data-a="fw" id="f-fw">
-  <label class="chk"><input type="checkbox" name="enabled" value="1">Firewall on</label>
+  <fieldset><legend>Mode</legend><div class="modes">
+   <label class="mode"><input type="radio" name="mode" value="standard"><b>Standard</b><span>Nothing gets in from the internet except Tailscale and ping. Hotspot guests can manage the stick.</span></label>
+   <label class="mode"><input type="radio" name="mode" value="guest"><b>Guest hotspot</b><span>Like Standard, but people on the hotspot only get internet. Manage the stick over USB or Tailscale.</span></label>
+   <label class="mode"><input type="radio" name="mode" value="locked"><b>Locked down</b><span>Nothing gets in from the internet, not even ping. Tailscale works through its relays. Hotspot guests only get internet.</span></label>
+   <label class="mode"><input type="radio" name="mode" value="custom"><b>Custom</b><span>Choose each setting yourself.</span></label>
+   <label class="mode"><input type="radio" name="mode" value="off"><b>Off</b><span>Nothing is blocked. Port forwards and DMZ still work.</span></label>
+  </div></fieldset>
+  <div id="fw-custom" hidden>
   <fieldset class="fwg"><legend>From the internet: mobile data, and a Wi-Fi network the stick has joined</legend>
    <p class="hint" style="margin-top:0">Everything is blocked unless allowed here. Replies to the stick’s own connections always get through.</p>
    <label class="chk"><input type="checkbox" name="tsudp" value="1">Tailscale direct connections (UDP 41641): faster than relays</label>
    <label class="chk"><input type="checkbox" name="ping" value="1">Answer ping</label>
    <label class="chk"><input type="checkbox" name="ssh" value="1">SSH (port 22): only with key-based login</label>
-   <label>Other open ports<input name="ports" placeholder="e.g. tcp:8080 udp:51820-51830" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+   <label>Other open ports on the stick<input name="ports" placeholder="e.g. tcp:8080 udp:51820-51830" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
   </fieldset>
   <fieldset class="fwg"><legend>Hotspot guests</legend>
    <label class="chk"><input type="checkbox" name="hadmin" value="1">Can open this wizard and SSH to the stick</label>
-   <p class="hint">Untick when you share the hotspot: guests still get internet, and only USB and Tailscale can manage the stick.</p>
   </fieldset>
   <label class="chk"><input type="checkbox" name="wcwan" value="1">Treat a joined Wi-Fi network as the internet (block incoming)</label>
-  <p class="hint">USB and Tailscale are always allowed. Emergency switch over SSH: <code>sudo onw-firewall off</code></p>
+  </div>
+
+  <fieldset class="fwg"><legend>Port forwarding</legend>
+   <p class="hint" style="margin-top:0">Pass a port on the stick through to a device on the hotspot or USB, e.g. a camera, game console or server.</p>
+   <div id="fwd-rows"></div>
+   <button type="button" class="ghost" id="fwd-add" style="margin-top:8px">+ Add a forward</button>
+   <div class="fromrow"><span class="hint" style="margin:0">Forward connections from</span>
+    <label class="chk"><input type="radio" name="from" value="internet">the internet side</label>
+    <label class="chk"><input type="radio" name="from" value="tailscale">Tailscale</label>
+    <label class="chk"><input type="radio" name="from" value="both">both</label></div>
+   <p class="hint" id="fwd-where"></p>
+  </fieldset>
+
+  <fieldset class="fwg"><legend>DMZ</legend>
+   <label class="chk"><input type="checkbox" id="dmz-on">Send all other incoming traffic from the internet to one device</label>
+   <div id="dmz-box" hidden>
+    <label>Device<input name="dmz" list="devlist" inputmode="decimal" placeholder="192.168.4.50" autocomplete="off"></label>
+    <p class="note">That device is fully exposed to anything that can reach the stick from the internet side. Use it only for a device with its own firewall, like a game console or a second router. The stick keeps its own ports (DHCP, and Tailscale, SSH or open ports if allowed).</p>
+   </div>
+  </fieldset>
+  <input type="hidden" name="forwards"><input type="hidden" name="enabled" value="1">
+  <datalist id="devlist"></datalist>
+  <p class="hint">USB and Tailscale can always manage the stick. Emergency switch over SSH: <code>sudo onw-firewall off</code></p>
   <div class="acts"><button>Apply</button></div>
  </form></div></details>
 
@@ -339,8 +377,8 @@ function impact(p){
     return{t:'This will cut your Tailscale connection',b:'<p>You’re connected over Tailscale, which runs over mobile data. Turning it off leaves the stick with no internet.</p>',c:[['Try for 60 s',1,'Undone after 60 s unless you press Keep.']]};
   if(onTs&&p.a=='wifi_mode'&&/^wlan/.test(O.uplink)&&p.mode!='client'&&!O.lte_ip)
     return{t:'This will cut your Tailscale connection',b:'<p>The stick reaches the internet over the Wi-Fi network it joined, and mobile data is off.</p>',c:[['Try for 60 s',1,'Undone after 60 s unless you press Keep.']]};
-  if(onWifi&&p.a=='fw'&&p.enabled==1&&p.hadmin!=1&&O.wifi_mode=='hotspot')
-    return{t:'This will lock you out from the hotspot',b:`<p>You’re connected through the hotspot. With “Hotspot guests can open this wizard” off, this page stops answering you. You keep internet, but you can only manage the stick over USB or Tailscale.</p>`,
+  if(onWifi&&p.a=='fw'&&O.wifi_mode=='hotspot'&&(p.mode=='guest'||p.mode=='locked'||(p.mode=='custom'&&p.hadmin!=1)))
+    return{t:'This will lock you out from the hotspot',b:`<p>You’re connected through the hotspot. In this mode the hotspot doesn’t reach the wizard, so this page stops answering you. You keep internet, but you can only manage the stick over USB or Tailscale.</p>`,
       c:[['Try for 60 s',1,'Undone after 60 s unless you press Keep from USB or Tailscale.'],['Apply and keep',0,'No automatic undo.']]};
   if(onUsb&&p.a=='eth')
     return{t:'Your USB connection will restart',b:`<p>The page will drop for a few seconds.${p.ip&&p.mode!='dhcp'?` Then open <b>http://${esc(p.ip.split('/')[0])}/</b> and press <b>Keep</b>.`:''}</p>`,c:[['Apply (undo in 60 s unless kept)',1,'']]};
@@ -463,8 +501,9 @@ addEventListener('beforeunload',e=>{if($('form.dirty'))e.preventDefault()});
 function ethMode(){const m=F('eth').elements.mode.value;$$('.m-static').forEach(e=>e.hidden=m!='static');$('.m-addr').hidden=m=='dhcp'}
 F('eth').elements.mode.addEventListener('change',ethMode);
 $$('form').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();
+  if(f.dataset.a=='fw'){fwdSync();if(f.dataset.bad){bar('err',esc(f.dataset.bad),{x:1});return}}
   const p=Object.fromEntries(new FormData(f));p.a=f.dataset.a;const go=e.submitter&&e.submitter.name=='go'?e.submitter.value:null;if(go=='1')p.activate=1;
-  const what={wifi_client:go=='1'?`Join “${p.ssid}”`:`Save network “${p.ssid}”`,wifi_ap:`Hotspot “${p.ssid}”`+(go=='1'?' (switch to hotspot)':''),lte:'Mobile data settings',eth:'USB Ethernet: '+p.mode,ts:'Tailscale settings',ts_login:'Tailscale login',fw:'Firewall '+(p.enabled==1?'on':'off')}[p.a];
+  const what={wifi_client:go=='1'?`Join “${p.ssid}”`:`Save network “${p.ssid}”`,wifi_ap:`Hotspot “${p.ssid}”`+(go=='1'?' (switch to hotspot)':''),lte:'Mobile data settings',eth:'USB Ethernet: '+p.mode,ts:'Tailscale settings',ts_login:'Tailscale login',fw:'Firewall: '+(MODES[p.mode]||p.mode)+(p.forwards?' · port forwards':'')+(p.dmz?' · DMZ':'')}[p.a];
   act(p,what);
 }));
 
@@ -550,19 +589,65 @@ $('#d-ts').addEventListener('toggle',e=>{if(e.target.open)ts()});
 
 // ---------- firewall ----------
 let FW={};
+const MODES={standard:'Standard',guest:'Guest hotspot',locked:'Locked down',custom:'Custom',off:'Off'};
+function fwMode(){ // older configs have no MODE: infer it
+  if(FW.MODE)return FW.MODE;if(FW.ENABLED=='no')return 'off';
+  const k=x=>FW[x]||'',base=k('WAN_SSH')!='yes'&&!k('OPEN_PORTS')&&k('WIFI_CLIENT_IS_WAN')!='no';
+  if(base&&k('WAN_PING')!='no'&&k('TAILSCALE_UDP')!='no')return k('HOTSPOT_ADMIN')=='no'?'guest':'standard';
+  if(base&&k('WAN_PING')=='no'&&k('TAILSCALE_UDP')=='no'&&k('HOTSPOT_ADMIN')=='no')return 'locked';return 'custom';
+}
+function fwdRow(v=''){ // v like tcp:8080>192.168.4.50:80
+  const m=v.match(/^(tcp|udp):([\d-]+)>([\d.]+)(?::(\d+))?$/)||[],d=document.createElement('div');d.className='fwd';
+  d.innerHTML=`<select class="fp" aria-label="Protocol"><option>tcp</option><option>udp</option></select>
+   <input class="fe" inputmode="numeric" placeholder="8080" aria-label="Outside port or range" value="${esc(m[2]||'')}">
+   <span class="arrow" aria-hidden="true">→</span>
+   <input class="fi" list="devlist" inputmode="decimal" placeholder="device, e.g. 192.168.4.50" aria-label="Device address" autocomplete="off" value="${esc(m[3]||'')}">
+   <input class="ft" inputmode="numeric" placeholder="same port" aria-label="Device port" value="${esc(m[4]||'')}">
+   <button type="button" class="ghost fx" aria-label="Remove this forward">✕</button>`;
+  d.querySelector('.fp').value=m[1]||'tcp';
+  d.querySelector('.fx').onclick=()=>{d.remove();fwdSync()};
+  $('#fwd-rows').append(d);
+}
+function fwdSync(){ // rows → hidden "forwards" value; also refresh the "reachable at" hint
+  const rows=$$('#fwd-rows .fwd'),out=[];let bad='';
+  rows.forEach((r,i)=>{const p=r.querySelector('.fp').value,e=r.querySelector('.fe').value.trim(),ip=r.querySelector('.fi').value.trim(),t=r.querySelector('.ft').value.trim();
+    if(!e&&!ip&&!t)return;
+    if(!/^\d{1,5}(-\d{1,5})?$/.test(e))bad=bad||`Forward ${i+1}: outside port should be a number like 8080 or a range like 6000-6010.`;
+    else if(!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip))bad=bad||`Forward ${i+1}: pick a device or type its address (e.g. 192.168.4.50).`;
+    else if(t&&!/^\d{1,5}$/.test(t))bad=bad||`Forward ${i+1}: device port should be a number.`;
+    out.push(`${p}:${e}>${ip}${t?':'+t:''}`)});
+  F('fw').elements.forwards.value=out.join(' ');F('fw').dataset.bad=bad;
+  const from=(new FormData(F('fw'))).get('from')||'internet',lines=[];
+  if(out.length){
+    const port=out[0].split('>')[0].split(':')[1].split('-')[0],lip=(O.lte_ip||'').split('/')[0],cg=/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(lip);
+    if(from!='tailscale'){
+      lines.push(lip?(cg?`From mobile data: not reachable from the open internet, because your carrier uses carrier-grade NAT (${lip}).`:`From mobile data: ${lip}:${port}`):'From mobile data: not connected.');
+      if(O.wifi_mode=='client'&&O.wifi_ip)lines.push(`From the joined Wi-Fi: ${O.wifi_ip.split('/')[0]}:${port}`);
+    }
+    if(from!='internet')lines.push(O.ts_ip?`Over Tailscale: ${O.ts_ip.split('/')[0]}:${port}`:'Over Tailscale: Tailscale isn’t connected.');
+  }
+  $('#fwd-where').innerHTML=lines.map(esc).join('<br>');dirty();
+}
+$('#fwd-add').onclick=()=>{fwdRow();fwdSync();$('#fwd-rows .fwd:last-child .fe').focus()};
+$('#fwd-rows').addEventListener('input',fwdSync);$('#fwd-rows').addEventListener('change',fwdSync);
+$('#dmz-on').onchange=e=>{$('#dmz-box').hidden=!e.target.checked;if(!e.target.checked)F('fw').elements.dmz.value='';dirty()};
+F('fw').addEventListener('change',e=>{if(e.target.name=='mode'){$('#fw-custom').hidden=e.target.value!='custom';F('fw').elements.enabled.value=e.target.value=='off'?0:1}if(e.target.name=='from')fwdSync()});
 async function fw(){
   try{FW=kv(await get({a:'fw'}))}catch(_){return}
   const f=F('fw'),e=f.elements,inst=FW.installed=='yes';$('#fw-none').hidden=inst;f.hidden=!inst;
   if(!inst){$('#s-fw').textContent='not installed';return}
-  const yes=k=>FW[k]=='yes';
-  e.enabled.checked=yes('ENABLED');e.ssh.checked=yes('WAN_SSH');e.ping.checked=FW.WAN_PING!='no';e.tsudp.checked=FW.TAILSCALE_UDP!='no';
+  const mode=fwMode();$$('#f-fw [name=mode]').forEach(r=>r.checked=r.value==mode);$('#fw-custom').hidden=mode!='custom';e.enabled.value=mode=='off'?0:1;
+  e.ssh.checked=FW.WAN_SSH=='yes';e.ping.checked=FW.WAN_PING!='no';e.tsudp.checked=FW.TAILSCALE_UDP!='no';
   e.hadmin.checked=FW.HOTSPOT_ADMIN!='no';e.wcwan.checked=FW.WIFI_CLIENT_IS_WAN!='no';e.ports.value=FW.OPEN_PORTS||'';
-  f.classList.toggle('off',!e.enabled.checked);f.dataset.snap=snap(f);dirty();
-  const on=yes('ENABLED')&&FW.service=='active',open=[FW.TAILSCALE_UDP!='no'&&'Tailscale',FW.WAN_PING!='no'&&'ping',yes('WAN_SSH')&&'SSH',FW.OPEN_PORTS].filter(Boolean);
-  $('#s-fw').textContent=on?`internet blocked except ${open.join(', ')||'replies'}`+(FW.HOTSPOT_ADMIN=='no'?' · guests can’t manage':''):yes('ENABLED')?'enabled but not loaded':'off';
-  const p=$('#p-fw');if(!p.classList.contains('dirty')){p.textContent=on?'on':yes('ENABLED')?'not loaded':'off';p.className='pill '+(on?'on':'warn')}
+  $$('#f-fw [name=from]').forEach(r=>r.checked=r.value==(FW.FWD_FROM||'internet'));
+  $('#fwd-rows').replaceChildren();(FW.FORWARDS||'').split(' ').filter(Boolean).forEach(fwdRow);
+  $('#dmz-on').checked=!!FW.DMZ_HOST;$('#dmz-box').hidden=!FW.DMZ_HOST;e.dmz.value=FW.DMZ_HOST||'';
+  $('#devlist').innerHTML=O.clients.map(c=>{const [i,ip,,,...n]=c.split(' ');return `<option value="${esc(ip)}">${esc((n.join(' ')&&n.join(' ')!='*'?n.join(' ')+' · ':'')+IFN(i))}</option>`}).join('');
+  fwdSync();f.dataset.snap=snap(f);dirty();
+  const nf=(FW.FORWARDS||'').split(' ').filter(Boolean).length,active=FW.service=='active';
+  $('#s-fw').textContent=MODES[mode]+(nf?` · ${nf} forward${nf>1?'s':''}`:'')+(FW.DMZ_HOST?' · DMZ '+FW.DMZ_HOST:'')+(mode!='off'&&!active?' · not loaded':'');
+  const p=$('#p-fw');if(!p.classList.contains('dirty')){p.textContent=mode=='off'?'off':active?'on':'not loaded';p.className='pill '+(mode!='off'&&active?'on':'warn')}
 }
-F('fw').addEventListener('change',e=>{if(e.target.name=='enabled')F('fw').classList.toggle('off',!e.target.checked)});
 
 // ---------- system view ----------
 async function system(){

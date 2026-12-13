@@ -345,37 +345,64 @@ tailscale set --exit-node=                       # back to "None"
 
 **Not logged in?** The card offers **Log in to Tailscale**, which runs `tailscale login`. The approval link appears in the bottom bar's command output; open it on any device.
 
-## 6c. Firewall
+## 6c. Firewall, port forwarding and DMZ
 
-The **Firewall** card controls what may reach the *stick itself* from outside. It doesn't affect internet access for your devices.
+The **Firewall** card controls what may reach the stick, and what gets passed through to devices behind it.
 
-| Zone | Interfaces | Default |
+### Modes
+
+| Mode | From the internet (mobile data, joined Wi-Fi) | Hotspot guests |
 |---|---|---|
-| **Internet** | mobile data (`wwan*`, `rmnet*`, `ppp*`); Wi-Fi while the stick has *joined* a network | blocked, except replies, DHCP, essential ICMP, plus what you tick |
-| **Hotspot** | Wi-Fi while the stick *is* the hotspot | guests always get DHCP and DNS; the wizard and SSH only if *Hotspot guests can open this wizard* is ticked |
-| **Trusted** | USB, Tailscale, loopback, Docker | always allowed |
+| **Standard** (default) | blocked, except Tailscale direct connections and ping | internet, plus the wizard and SSH |
+| **Guest hotspot** | as Standard | internet only: manage the stick over USB or Tailscale |
+| **Locked down** | everything blocked, even ping. Tailscale still works, through its relays | internet only |
+| **Custom** | your choice: Tailscale UDP 41641, ping, SSH, extra open ports | your choice |
+| **Off** | nothing blocked | everything |
 
-Options:
-- **Tailscale direct connections** (UDP 41641, on by default): lets peers connect directly instead of through Tailscale's relays.
-- **Answer ping** (rate-limited).
-- **SSH** from the internet: off by default. Your carrier may hand out a public IPv6 address, so only turn this on with key-based login.
-- **Other open ports**: e.g. `tcp:8080 udp:51820-51830`.
-- **Hotspot guests:** untick *can open this wizard and SSH* when you share the hotspot. Guests still get internet, and only USB and Tailscale can manage the stick. If you're on the hotspot yourself, the page warns that you'll lock yourself out and offers *Try for 60 s*.
-- **Treat a joined Wi-Fi network as the internet** (on by default).
+USB and Tailscale can always manage the stick. Replies to the stick's own connections, DHCP and essential ICMP always get through. If you pick a mode that blocks hotspot guests while you're on the hotspot, the page warns you'll be locked out and offers *Try for 60 s*.
 
-**How it works:**
-- **Own table:** the rules live in their own nftables table, `inet onw`. It's replaced atomically on each change, and other tables are never touched, so NetworkManager's hotspot sharing, Docker and Tailscale keep their rules. (On this image `iptables` is itself the nftables backend: `iptables -L` won't show the wizard's table, but `nft list table inet onw` will.) Debian's `nftables.service` stays disabled, because its default config flushes *all* rules.
-- **Following the Wi-Fi mode:** a NetworkManager dispatcher hook (`/etc/NetworkManager/dispatcher.d/90-onw-firewall`) re-applies the rules when Wi-Fi switches between hotspot and client.
-- **Root does the applying:** the web UI runs as `onw` and can't load firewall rules. It writes the requested settings to `/run/onw/fw.req`, and a root-only systemd path unit runs `onw-firewall request`. That parses the request strictly (known keys, yes/no values, checked ports, never `source`d), saves `/etc/onw/firewall.conf`, checks the ruleset with `nft -c`, loads it, and reports back. Undo re-requests the previous settings, so the 60 s auto-revert covers firewall changes too.
+| Zone | Interfaces |
+|---|---|
+| Internet | mobile data (`wwan*`, `rmnet*`, `ppp*`); Wi-Fi while the stick has *joined* a network |
+| Hotspot | Wi-Fi while the stick *is* the hotspot |
+| Trusted | USB, Tailscale, loopback, Docker |
 
-**Over SSH:**
+### Port forwarding
+
+Each forward passes a port on the stick through to a device on the hotspot or USB: **protocol · outside port (or range) → device · device port**. Connected devices are offered as targets, and leaving the device port blank keeps the same port. Choose where connections may come from:
+- **The internet side:** mobile data, and a Wi-Fi network the stick has joined.
+- **Tailscale:** e.g. reach a camera on the hotspot from anywhere on your tailnet, at the stick's Tailscale address. Forwards from Tailscale can't take over the stick's own SSH, wizard or Tailscale ports; the stick refuses such rules.
+- **Both.**
+
+Under the list, the page says where each forward can actually be reached. **Most mobile carriers use carrier-grade NAT** (an address in 100.64.0.0/10), and then nothing from the open internet can reach the stick over mobile data. The page says so, and forwards still work from a joined Wi-Fi network and over Tailscale.
+
+### DMZ
+
+**DMZ** sends all *other* incoming traffic from the internet side (TCP and UDP) to one device. Typical uses are a game console or a second router. That device is fully exposed, so use it only for something with its own firewall. The stick keeps the ports it needs itself: DHCP, plus Tailscale, SSH and open ports if allowed. Ping still goes to the stick. The DMZ never applies to Tailscale traffic.
+
+### How it works
+
+- **Own table:** rules live in the nftables table `inet onw`, replaced atomically on each change. Other tables are never touched. (On this image `iptables` is itself the nftables backend: `iptables -L` won't show the wizard's table, but `nft list table inet onw` will.) Debian's `nftables.service` stays disabled, because its default config flushes *all* rules.
+- **Forwards and DMZ** are DNAT rules in that table's `prerouting` chain. NetworkManager's hotspot/USB sharing rejects new inbound connections into its subnet, and Docker sets the `FORWARD` policy to `DROP`. So while any forward or DMZ exists, the stick adds one narrow rule to each of those: `ct status dnat accept`, tagged `onw-dnat`, which lets through *only* connections the wizard forwarded. It removes the rule when the last forward goes. The NetworkManager hook re-adds it when sharing restarts.
+- **Following the Wi-Fi mode:** a NetworkManager dispatcher hook (`/etc/NetworkManager/dispatcher.d/90-onw-firewall`) re-applies everything when Wi-Fi switches between hotspot and client.
+- **Root does the applying:** the web UI runs as `onw`. It writes the request to `/run/onw/fw.req`, and a root-only systemd path unit runs `onw-firewall request`. That parses the request strictly:
+  - only known keys are accepted
+  - forward targets must be private IPv4 addresses
+  - ports and ranges are checked
+  - nothing is ever `source`d
+
+  Then it saves `/etc/onw/firewall.conf`, checks the ruleset with `nft -c`, loads it, and reports back. Undo re-requests the previous settings, so the 60 s auto-revert covers the firewall too.
+
+### Over SSH
 
 ```sh
-sudo onw-firewall status   # settings, Wi-Fi mode, live rules with drop counters
+sudo onw-firewall status   # mode, settings, live rules with counters (forwards and drops)
 sudo onw-firewall show     # the ruleset that would be loaded
-sudo onw-firewall off      # emergency: remove the rules now (re-enable: sudo onw-firewall apply)
+sudo onw-firewall off      # emergency: remove all wizard rules now (re-enable: sudo onw-firewall apply)
 sudo nano /etc/onw/firewall.conf && sudo onw-firewall apply
 ```
+
+Config keys: `MODE=off|standard|guest|locked|custom`, the Custom yes/no keys, `OPEN_PORTS="tcp:8080 udp:51820-51830"`, `FORWARDS="tcp:8080>192.168.4.50:80 udp:6000-6010>192.168.4.51"`, `FWD_FROM=internet|tailscale|both` and `DMZ_HOST=192.168.4.50`.
 
 ## 7. USB Ethernet (`usb0`)
 

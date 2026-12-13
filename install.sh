@@ -166,7 +166,8 @@ fi
 # ---- firewall (root side) -------------------------------------------------------
 install -d -m 755 /etc/onw
 [ -f /etc/onw/firewall.conf ] || cat > /etc/onw/firewall.conf <<'EOF'
-# OpenStick Network Wizard firewall (yes/no values; OPEN_PORTS like: tcp:8080 udp:51820-51830)
+# OpenStick Network Wizard firewall. MODE: off|standard|guest|locked|custom (custom uses the yes/no keys)
+MODE=standard
 ENABLED=yes
 WAN_SSH=no
 WAN_PING=yes
@@ -176,14 +177,14 @@ WIFI_CLIENT_IS_WAN=yes
 OPEN_PORTS=
 EOF
 chown root:root /etc/onw/firewall.conf; chmod 644 /etc/onw/firewall.conf
+# (no ProtectKernelModules: NAT for port forwards may need modules loaded on first use)
 FWHARDEN='NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
@@ -201,7 +202,7 @@ RemainAfterExit=yes
 ExecStart=/usr/local/sbin/onw-firewall apply
 ExecReload=/usr/local/sbin/onw-firewall apply
 ExecStop=/usr/local/sbin/onw-firewall off
-CapabilityBoundingSet=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
 $FWHARDEN
 
 [Install]
@@ -231,7 +232,7 @@ RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 ReadWritePaths=/etc/onw /run/onw
 # read and remove the request in onw's private directory, load nft rules
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_OVERRIDE
 $FWHARDEN
 EOF
 # Re-apply when Wi-Fi changes between hotspot and client (they're different zones).

@@ -236,19 +236,27 @@ ts_set() {
   start
 }
 
-FWKEYS='ENABLED|WAN_SSH|WAN_PING|TAILSCALE_UDP|HOTSPOT_ADMIN|WIFI_CLIENT_IS_WAN|OPEN_PORTS'
+FWKEYS='MODE|ENABLED|WAN_SSH|WAN_PING|TAILSCALE_UDP|HOTSPOT_ADMIN|WIFI_CLIENT_IS_WAN|OPEN_PORTS|FORWARDS|FWD_FROM|DMZ_HOST'
 fw_set() { # firewall changes go to the root service via onw-fwreq; undo re-requests the old settings
   [ -x /usr/local/sbin/onw-firewall ] || die "firewall not installed (re-run install.sh)"
   yn() { if [ "$(f "$1")" = 1 ]; then echo yes; else echo no; fi; }
   ports=$(f ports | tr ',' ' ' | tr -s ' '); ports=${ports# }; ports=${ports% }
   for p in $ports; do is "$p" '(tcp|udp):[0-9]{1,5}(-[0-9]{1,5})?' || die "bad port '$p' (use tcp:8080 or udp:51820-51830)"; done
   [ ${#ports} -le 200 ] || die "too many open ports"
+  mode=$(f mode); case $mode in off|standard|guest|locked|custom) ;; *) die "unknown firewall mode";; esac
+  from=$(f from); case $from in internet|tailscale|both) ;; *) from=internet;; esac
+  fwds=$(f forwards | tr -s ' '); fwds=${fwds# }; fwds=${fwds% }; n=0
+  for p in $fwds; do n=$((n+1))
+    is "$p" '(tcp|udp):[0-9]{1,5}(-[0-9]{1,5})?>([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]{1,5})?' || die "forward $n: use tcp:8080>192.168.4.50:80"; done
+  [ $n -le 16 ] || die "at most 16 port forwards"
+  dmz=$(f dmz); [ -z "$dmz" ] || is "$dmz" "$IP" || die "DMZ device must be an IPv4 address"
   plan
   grep -E "^($FWKEYS)=" /etc/onw/firewall.conf 2>/dev/null > "$RUN/fw.prev"
   [ -s "$RUN/fw.prev" ] || echo "ENABLED=no" > "$RUN/fw.prev"
-  { echo "ENABLED=$(yn enabled)"; echo "WAN_SSH=$(yn ssh)"; echo "WAN_PING=$(yn ping)"; echo "TAILSCALE_UDP=$(yn tsudp)"
+  { echo "MODE=$mode"; echo "FORWARDS=$fwds"; echo "FWD_FROM=$from"; echo "DMZ_HOST=$dmz"
+    echo "ENABLED=$(yn enabled)"; echo "WAN_SSH=$(yn ssh)"; echo "WAN_PING=$(yn ping)"; echo "TAILSCALE_UDP=$(yn tsudp)"
     echo "HOTSPOT_ADMIN=$(yn hadmin)"; echo "WIFI_CLIENT_IS_WAN=$(yn wcwan)"; echo "OPEN_PORTS=$ports"; } > "$RUN/fw.new"
-  WHAT="Firewall: $( [ "$(f enabled)" = 1 ] && echo on || echo off)"
+  WHAT="Firewall: $mode$( [ -n "$fwds" ] && echo ", $n port forward(s)")$( [ -n "$dmz" ] && echo ", DMZ $dmz")"
   DO onw-fwreq "$RUN/fw.new"
   UNDO onw-fwreq "$RUN/fw.prev"
   start

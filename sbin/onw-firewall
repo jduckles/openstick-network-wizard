@@ -8,6 +8,14 @@
 #   onw-firewall show      print the ruleset that apply would load
 #   onw-firewall request   (from systemd) take a change requested by the web UI
 #
+# MODE presets: off | standard | guest | locked | custom (custom uses the
+# individual settings). Port forwards (FORWARDS) and a DMZ host (DMZ_HOST)
+# work in every mode. They DNAT new connections from the internet zone
+# (FWD_FROM=internet), Tailscale (tailscale) or both to a device on the
+# hotspot/USB LAN. NetworkManager's sharing rules (and Docker's FORWARD
+# policy) reject forwarded inbound connections, so while forwards exist a
+# narrow "ct status dnat accept" rule, tagged onw-dnat, is added to those.
+#
 # The rules live in their own nftables table, "inet onw". It is replaced
 # atomically on every apply and never touches other tables, so NetworkManager's
 # sharing, Docker and Tailscale keep their own rules. It only drops traffic
@@ -25,8 +33,24 @@ WIFI_IF=wlan0
 C=/etc/onw.conf
 [ -f $C ] && [ -n "$(find $C -maxdepth 0 -user root ! -perm /022 2>/dev/null)" ] && . $C
 
-KEYS='ENABLED WAN_SSH WAN_PING TAILSCALE_UDP HOTSPOT_ADMIN WIFI_CLIENT_IS_WAN OPEN_PORTS'
-defaults() { ENABLED=yes WAN_SSH=no WAN_PING=yes TAILSCALE_UDP=yes HOTSPOT_ADMIN=yes WIFI_CLIENT_IS_WAN=yes OPEN_PORTS=; }
+KEYS='MODE ENABLED WAN_SSH WAN_PING TAILSCALE_UDP HOTSPOT_ADMIN WIFI_CLIENT_IS_WAN OPEN_PORTS FORWARDS FWD_FROM DMZ_HOST'
+defaults() { MODE=custom ENABLED=yes WAN_SSH=no WAN_PING=yes TAILSCALE_UDP=yes HOTSPOT_ADMIN=yes WIFI_CLIENT_IS_WAN=yes OPEN_PORTS= FORWARDS= FWD_FROM=internet DMZ_HOST=; }
+preset() { # non-custom modes fix the zone settings
+  case $MODE in
+    off)      ENABLED=no;;
+    standard) ENABLED=yes WAN_SSH=no WAN_PING=yes TAILSCALE_UDP=yes HOTSPOT_ADMIN=yes WIFI_CLIENT_IS_WAN=yes OPEN_PORTS=;;
+    guest)    ENABLED=yes WAN_SSH=no WAN_PING=yes TAILSCALE_UDP=yes HOTSPOT_ADMIN=no  WIFI_CLIENT_IS_WAN=yes OPEN_PORTS=;;
+    locked)   ENABLED=yes WAN_SSH=no WAN_PING=no  TAILSCALE_UDP=no  HOTSPOT_ADMIN=no  WIFI_CLIENT_IS_WAN=yes OPEN_PORTS=;;
+  esac
+}
+wizport() { p=$(sed -n 's/.* -p \([0-9]*\) .*/\1/p' /etc/systemd/system/openstick-network-wizard.service 2>/dev/null); echo "${p:-80}"; }
+ip_ok() { # private IPv4 only (forward targets live on the hotspot/USB LAN)
+  printf '%s\n' "$1" | grep -Eqx '([0-9]{1,3}\.){3}[0-9]{1,3}' || return 1
+  o1=${1%%.*} r=${1#*.} o2=${r%%.*} r=${r#*.} o3=${r%%.*} o4=${r#*.}
+  for o in $o1 $o2 $o3 $o4; do [ "$o" -le 255 ] || return 1; done
+  [ "$o1" = 10 ] || { [ "$o1" = 192 ] && [ "$o2" = 168 ]; } || { [ "$o1" = 172 ] && [ "$o2" -ge 16 ] && [ "$o2" -le 31 ]; }
+}
+port_ok() { [ "$1" -ge 1 ] 2>/dev/null && [ "$1" -le 65535 ]; }
 
 # Strict parser: KEY=VALUE lines only, known keys, checked values. Never sourced.
 # On error it names the line number, never the content (input may be hostile).
@@ -38,6 +62,23 @@ parse() { # parse FILE → sets variables, returns 1 with ERR on error
     k=${line%%=*} v=${line#*=}
     [ "$k" != "$line" ] || { ERR="line $n: not KEY=VALUE"; return 1; }
     case $k in
+      MODE) case $v in off|standard|guest|locked|custom) ;; *) ERR="line $n: unknown MODE"; return 1;; esac;;
+      FWD_FROM) case $v in internet|tailscale|both) ;; *) ERR="line $n: FWD_FROM must be internet, tailscale or both"; return 1;; esac;;
+      DMZ_HOST) [ -z "$v" ] || ip_ok "$v" || { ERR="line $n: DMZ_HOST must be a private IPv4 address"; return 1; };;
+      FORWARDS)
+        [ ${#v} -le 800 ] || { ERR="line $n: FORWARDS too long"; return 1; }
+        c=0
+        for p in $v; do
+          c=$((c+1)); [ $c -le 16 ] || { ERR="line $n: at most 16 forwards"; return 1; }
+          printf '%s\n' "$p" | grep -Eqx '(tcp|udp):[0-9]{1,5}(-[0-9]{1,5})?>([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]{1,5})?' \
+            || { ERR="line $n: forward $c: use tcp:8080>192.168.4.50:80"; return 1; }
+          ext=${p%%>*} ext=${ext#*:} dst=${p#*>} ip=${dst%%:*} tp=; [ "$dst" != "$ip" ] && tp=${dst#*:}
+          e1=${ext%-*} e2=${ext#*-}
+          port_ok "$e1" && port_ok "$e2" && [ "$e2" -ge "$e1" ] || { ERR="line $n: forward $c: port out of range"; return 1; }
+          [ -z "$tp" ] || port_ok "$tp" || { ERR="line $n: forward $c: device port out of range"; return 1; }
+          [ -z "$tp" ] || [ "$e1" = "$e2" ] || { ERR="line $n: forward $c: a port range can't be mapped to one device port"; return 1; }
+          ip_ok "$ip" || { ERR="line $n: forward $c: device must be a private IPv4 address"; return 1; }
+        done;;
       ENABLED|WAN_SSH|WAN_PING|TAILSCALE_UDP|HOTSPOT_ADMIN|WIFI_CLIENT_IS_WAN)
         case $v in yes|no) ;; *) ERR="line $n: $k must be yes or no"; return 1;; esac;;
       OPEN_PORTS)
@@ -53,7 +94,18 @@ parse() { # parse FILE → sets variables, returns 1 with ERR on error
     eval "$k=\$v"   # safe: $k is one of the literal names matched above
   done < "$1"
 }
-load() { defaults; [ -f "$CONF" ] && { parse "$CONF" || { echo "onw-firewall: $CONF: $ERR" >&2; return 1; }; }; return 0; }
+load() { defaults; [ -f "$CONF" ] && { parse "$CONF" || { echo "onw-firewall: $CONF: $ERR" >&2; return 1; }; }; preset; check; }
+check() { # cross-field rules: forwards from Tailscale must not capture the stick's own services
+  case $FWD_FROM in tailscale|both) ;; *) return 0;; esac
+  wp=$(wizport)
+  for p in $FORWARDS; do
+    pr=${p%%:*} ext=${p%%>*} ext=${ext#*:} e1=${ext%-*} e2=${ext#*-}
+    for x in $( [ "$pr" = tcp ] && echo "22 $wp" || echo 41641 ); do
+      [ "$x" -ge "$e1" ] && [ "$x" -le "$e2" ] && { ERR="forward $p would hide the stick's own $pr port $x from Tailscale"; echo "onw-firewall: $ERR" >&2; return 1; }
+    done
+  done; return 0
+}
+nat_wanted() { [ -n "$FORWARDS" ] || [ -n "$DMZ_HOST" ]; }
 
 wifi_mode() { # ap | client | none
   c=$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)
@@ -63,55 +115,101 @@ wifi_mode() { # ap | client | none
 
 ruleset() { # the complete nft script for the current config and Wi-Fi mode
   m=$(wifi_mode)
-  echo "# generated by onw-firewall $(date -Is 2>/dev/null) · wifi mode: $m"
+  echo "# generated by onw-firewall $(date -Is 2>/dev/null) · mode: $MODE · wifi: $m"
   echo "table inet onw {}"
   echo "delete table inet onw"
   echo "table inet onw {"
-  echo "  chain input {"
-  echo "    type filter hook input priority filter; policy accept;"
-  echo "    ct state established,related accept"
-  echo "    iifname \"lo\" accept"
-  echo "    ct state invalid drop"
-  for i in 'wwan*' 'rmnet*' 'ppp*' 'qmimux*'; do echo "    iifname \"$i\" jump internet"; done
-  [ "$m" = client ] && [ "$WIFI_CLIENT_IS_WAN" = yes ] && echo "    iifname \"$WIFI_IF\" jump internet"
-  [ "$m" = ap ] && [ "$HOTSPOT_ADMIN" = no ] && echo "    iifname \"$WIFI_IF\" jump hotspot"
-  echo "  }"
-  echo "  chain hotspot {"
-  echo "    udp dport { 53, 67 } accept"
-  echo "    tcp dport 53 accept"
-  echo "    meta l4proto { icmp, ipv6-icmp } accept"
-  echo "    counter drop comment \"hotspot guests: no wizard or SSH\""
-  echo "  }"
-  echo "  chain internet {"
-  echo "    udp dport { 68, 546 } accept comment \"DHCP replies\""
-  echo "    icmp type { destination-unreachable, time-exceeded, parameter-problem } accept"
-  echo "    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept"
-  if [ "$WAN_PING" = yes ]; then
-    echo "    icmp type echo-request limit rate 5/second accept"
-    echo "    icmpv6 type echo-request limit rate 5/second accept"
+  if [ "$ENABLED" = yes ]; then
+    echo "  chain input {"
+    echo "    type filter hook input priority filter; policy accept;"
+    echo "    ct state established,related accept"
+    echo "    iifname \"lo\" accept"
+    echo "    ct state invalid drop"
+    for i in 'wwan*' 'rmnet*' 'ppp*' 'qmimux*'; do echo "    iifname \"$i\" jump internet"; done
+    [ "$m" = client ] && [ "$WIFI_CLIENT_IS_WAN" = yes ] && echo "    iifname \"$WIFI_IF\" jump internet"
+    [ "$m" = ap ] && [ "$HOTSPOT_ADMIN" = no ] && echo "    iifname \"$WIFI_IF\" jump hotspot"
+    echo "  }"
+    echo "  chain hotspot {"
+    echo "    udp dport { 53, 67 } accept"
+    echo "    tcp dport 53 accept"
+    echo "    meta l4proto { icmp, ipv6-icmp } accept"
+    echo "    counter drop comment \"hotspot guests: no wizard or SSH\""
+    echo "  }"
+    echo "  chain internet {"
+    echo "    udp dport { 68, 546 } accept comment \"DHCP replies\""
+    echo "    icmp type { destination-unreachable, time-exceeded, parameter-problem } accept"
+    echo "    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept"
+    if [ "$WAN_PING" = yes ]; then
+      echo "    icmp type echo-request limit rate 5/second accept"
+      echo "    icmpv6 type echo-request limit rate 5/second accept"
+    fi
+    [ "$TAILSCALE_UDP" = yes ] && echo "    udp dport 41641 accept comment \"Tailscale direct connections\""
+    [ "$WAN_SSH" = yes ] && echo "    tcp dport 22 accept comment \"SSH\""
+    for p in $OPEN_PORTS; do echo "    ${p%%:*} dport ${p#*:} accept comment \"open port\""; done
+    echo "    counter drop comment \"everything else from the internet\""
+    echo "  }"
   fi
-  [ "$TAILSCALE_UDP" = yes ] && echo "    udp dport 41641 accept comment \"Tailscale direct connections\""
-  [ "$WAN_SSH" = yes ] && echo "    tcp dport 22 accept comment \"SSH\""
-  for p in $OPEN_PORTS; do echo "    ${p%%:*} dport ${p#*:} accept comment \"open port\""; done
-  echo "    counter drop comment \"everything else from the internet\""
-  echo "  }"
+  if nat_wanted; then
+    echo "  chain prerouting {"
+    echo "    type nat hook prerouting priority dstnat; policy accept;"
+    case $FWD_FROM in internet|both)
+      for i in 'wwan*' 'rmnet*' 'ppp*' 'qmimux*'; do echo "    iifname \"$i\" jump fwd_internet"; done
+      [ "$m" = client ] && echo "    iifname \"$WIFI_IF\" jump fwd_internet";;
+    esac
+    case $FWD_FROM in tailscale|both) [ -n "$FORWARDS" ] && echo "    iifname \"tailscale0\" jump fwd_tailscale";; esac
+    if [ "$FWD_FROM" = tailscale ] && [ -n "$DMZ_HOST" ]; then   # DMZ is internet-only
+      for i in 'wwan*' 'rmnet*' 'ppp*' 'qmimux*'; do echo "    iifname \"$i\" jump dmz"; done
+      [ "$m" = client ] && echo "    iifname \"$WIFI_IF\" jump dmz"
+    fi
+    echo "  }"
+    fwd_rules() { for p in $FORWARDS; do pr=${p%%:*} ext=${p%%>*} ext=${ext#*:} dst=${p#*>}
+      echo "    $pr dport $ext counter dnat ip to $dst comment \"forward\""; done; }
+    echo "  chain fwd_internet {"; fwd_rules; [ -n "$DMZ_HOST" ] && echo "    jump dmz"; echo "  }"
+    echo "  chain fwd_tailscale {"; fwd_rules; echo "  }"
+    if [ -n "$DMZ_HOST" ]; then
+      keep="68, 546"; [ "$TAILSCALE_UDP" = yes ] && keep="$keep, 41641"; [ "$WAN_SSH" = yes ] && keep="$keep, 22"
+      for p in $OPEN_PORTS; do keep="$keep, ${p#*:}"; done
+      echo "  chain dmz {"
+      echo "    meta l4proto { tcp, udp } th dport != { $keep } counter dnat ip to $DMZ_HOST comment \"DMZ\""
+      echo "  }"
+    fi
+  fi
   echo "}"
+}
+
+# Let connections we forwarded through other firewalls: NetworkManager's
+# shared-mode tables reject new inbound connections to the hotspot/USB LAN,
+# and Docker sets FORWARD policy DROP. Tagged onw-dnat; removed when unused.
+fwd_allow() { # add | remove
+  for t in $(nft list tables ip 2>/dev/null | awk '$3 ~ /^nm-shared-/{print $3}'); do
+    hs=$(nft -a list chain ip "$t" filter_forward 2>/dev/null | awk '/onw-dnat/{print $NF}')
+    if [ "$1" = add ]; then [ -n "$hs" ] || nft insert rule ip "$t" filter_forward ct status dnat accept comment '"onw-dnat"'
+    else for h in $hs; do nft delete rule ip "$t" filter_forward handle "$h"; done; fi
+  done
+  if command -v iptables >/dev/null 2>&1 && iptables -S FORWARD >/dev/null 2>&1; then
+    R="FORWARD -m conntrack --ctstate DNAT -m comment --comment onw-dnat -j ACCEPT"
+    if iptables -C $R 2>/dev/null; then [ "$1" = add ] || iptables -D $R
+    else [ "$1" = add ] && iptables -I $R; fi
+  fi
+  return 0
 }
 
 apply() {
   load || exit 1
-  if [ "$ENABLED" != yes ]; then nft delete table inet onw 2>/dev/null; echo "firewall off (ENABLED=no)"; return 0; fi
+  if [ "$ENABLED" != yes ] && ! nat_wanted; then nft delete table inet onw 2>/dev/null; fwd_allow remove; echo "firewall off"; return 0; fi
   f=$(mktemp); ruleset > "$f"
   if ! nft -c -f "$f" 2>"$f.err"; then echo "onw-firewall: generated ruleset rejected:" >&2; cat "$f.err" >&2; rm -f "$f" "$f.err"; exit 1; fi
   nft -f "$f" || { rm -f "$f" "$f.err"; exit 1; }
   rm -f "$f" "$f.err"
-  echo "firewall on (wifi: $(wifi_mode))"
+  if nat_wanted; then fwd_allow add; else fwd_allow remove; fi
+  echo "firewall: $MODE$( [ "$ENABLED" = yes ] || echo ' (filter off)')$( [ -n "$FORWARDS" ] && echo ", $(echo $FORWARDS | wc -w) forward(s)")$( [ -n "$DMZ_HOST" ] && echo ", DMZ $DMZ_HOST") · wifi: $(wifi_mode)"
 }
 
 writeconf() { # write current variables to $CONF atomically
   install -d -m 755 "${CONF%/*}"
   t=$(mktemp "${CONF%/*}/.firewall.XXXXXX")
-  { echo "# OpenStick Network Wizard firewall (yes/no values; OPEN_PORTS like: tcp:8080 udp:51820-51830)"
+  { echo "# OpenStick Network Wizard firewall. MODE: off|standard|guest|locked|custom (custom uses the yes/no keys)"
+    echo "# OPEN_PORTS: tcp:8080 udp:51820-51830 · FORWARDS: tcp:8080>192.168.4.50:80 · FWD_FROM: internet|tailscale|both"
     for k in $KEYS; do eval "echo \"$k=\$$k\""; done; } > "$t"
   chmod 644 "$t"; mv -f "$t" "$CONF"
 }
@@ -123,8 +221,9 @@ request() { # apply a change the web UI (user onw) asked for
   # file it owns, copy it before parsing, and never echo its content.
   [ -f "$REQ" ] && [ ! -L "$REQ" ] && [ "$(stat -c %U "$REQ")" = onw ] && [ "$(stat -c %s "$REQ")" -le 2048 ] || { rm -f "$REQ"; st 1 "bad request file"; exit 0; }
   t=$(mktemp); head -c 2048 "$REQ" > "$t"; rm -f "$REQ"
-  defaults; load 2>/dev/null       # start from the current config; request overrides
+  defaults; [ -f "$CONF" ] && parse "$CONF" 2>/dev/null   # start from the current config; request overrides
   if ! parse "$t"; then rm -f "$t"; st 1 "rejected: $ERR"; exit 0; fi
+  preset; if ! check 2>/dev/null; then rm -f "$t"; st 1 "rejected: $ERR"; exit 0; fi
   rm -f "$t"
   writeconf
   if out=$(apply 2>&1); then st 0 "$out"; else st 1 "$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"; fi
@@ -132,10 +231,10 @@ request() { # apply a change the web UI (user onw) asked for
 
 case $1 in
   apply)   apply;;
-  off)     nft delete table inet onw 2>/dev/null; echo "firewall rules removed (config unchanged; 'onw-firewall apply' to restore)";;
+  off)     nft delete table inet onw 2>/dev/null; fwd_allow remove; echo "firewall rules removed (config unchanged; 'onw-firewall apply' to restore)";;
   show)    load || exit 1; ruleset;;
   request) request;;
-  status)  load; echo "config ($CONF):"; for k in $KEYS; do eval "echo \"  $k=\$$k\""; done
+  status)  load; echo "config ($CONF, mode $MODE):"; for k in $KEYS; do eval "echo \"  $k=\$$k\""; done
            echo "wifi mode: $(wifi_mode)"
            nft list table inet onw 2>/dev/null || echo "(no rules loaded)";;
   *) sed -n '3,10s/^# \{0,1\}//p' "$0"; exit 1;;

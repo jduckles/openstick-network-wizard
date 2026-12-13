@@ -77,7 +77,10 @@ One page that answers "am I online?" and lets you act straight away:
 - **Safe changes:**
   - **Before:** the page knows how you're connected, and warns before a change that would cut you off, with *Try for 60 s* or *Apply and keep*.
   - **After:** a bottom bar shows a live countdown with **Keep** / **Undo now**. Failed changes undo themselves.
-- **Firewall:** an inbound firewall with a simple card. It blocks everything from mobile data and from joined Wi-Fi, except what you allow: Tailscale direct connections, ping, SSH, or specific ports. Hotspot guests can be kept away from the wizard and SSH while still getting internet. USB and Tailscale are always allowed, and changes get the usual 60 s undo. It uses its own nftables table, so NetworkManager's sharing, Docker and Tailscale keep their own rules.
+- **Firewall:** simple modes: *Standard*, *Guest hotspot* (guests get internet but can't manage the stick), *Locked down*, *Custom* and *Off*.
+  - **Port forwarding:** to devices on the hotspot or USB, from the internet side and/or **Tailscale**. The page says where a forward is reachable and warns when the carrier's NAT blocks it.
+  - **DMZ:** an optional device that receives all other incoming traffic.
+  - **Coexistence:** the rules live in their own nftables table, alongside NetworkManager, Docker and Tailscale. Changes get the 60 s undo.
 - **Who can reach it:** by default only USB, your tailnet, and the stick's own hotspot, never mobile data or a Wi-Fi network the stick has joined.
 - **System view:** status, last change, diagnostics and reboot.
 
