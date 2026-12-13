@@ -20,7 +20,7 @@ show() { # print a command, masking the value after any secret property
   for a; do
     m=$a
     case $prev in *.psk|*.password|*.pin) m='********';; esac
-    case $m in ''|*[!A-Za-z0-9._/:=@%+,*-]*) m="'$m'";; esac
+    case $m in ''|*[!A-Za-z0-9._/:=@%+,-]*) m="'$m'";; esac
     out="$out $m" prev=$a
   done
   printf '%s\n' "$out"

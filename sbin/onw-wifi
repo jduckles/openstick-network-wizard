@@ -8,6 +8,9 @@
 #   onw-wifi off                   turn the Wi-Fi radio off
 #   onw-wifi status                show the current mode
 #
+# ONW_DRY=1 onw-wifi ap|client|off prints the commands without running them
+# (the web UI's Command Preview uses this).
+#
 # The profiles themselves are created by the web configurator (or by hand,
 # see TUTORIAL.md). The choice survives reboots: it is stored as NetworkManager
 # autoconnect flags and priorities.
@@ -15,9 +18,9 @@ export LC_ALL=C
 C=/etc/onw.conf
 [ -f $C ] && [ -n "$(find $C -maxdepth 0 -user root ! -perm /022 2>/dev/null)" ] && . $C
 WIFI_IF=${WIFI_IF:-wlan0}
-AP=onw-ap CL=onw-client WAIT=${ONW_WAIT:-45}
+AP=onw-ap CL=onw-client WAIT=${ONW_WAIT:-45} DRY=${ONW_DRY:-0}
 
-x()      { echo "+ nmcli $*"; nmcli "$@"; }
+x()      { echo "+ nmcli $*"; [ "$DRY" = 1 ] || nmcli "$@"; }
 exists() { nmcli -t -f NAME connection show 2>/dev/null | grep -qx "$1"; }
 die()    { echo "onw-wifi: $*" >&2; exit 1; }
 
@@ -29,13 +32,13 @@ quiet_others() {
     case $t in 802-11-wireless|wifi) ;; *) continue;; esac
     case $n in onw-*) continue;; esac
     echo "+ nmcli connection modify uuid $u connection.autoconnect no   # $n"
-    nmcli connection modify uuid "$u" connection.autoconnect no >/dev/null 2>&1
+    [ "$DRY" = 1 ] || nmcli connection modify uuid "$u" connection.autoconnect no >/dev/null 2>&1
   done
 }
 
 case $1 in
 ap)
-  exists $AP || die "no hotspot profile ($AP) yet; save one in the configurator first"
+  [ "$DRY" = 1 ] || exists $AP || die "no hotspot profile ($AP) yet; save one in the configurator first"
   x radio wifi on
   quiet_others
   exists $CL && x connection modify $CL connection.autoconnect no
@@ -44,7 +47,7 @@ ap)
   echo "mode: hotspot"
   ;;
 client)
-  exists $CL || die "no client profile ($CL) yet; save one in the configurator first"
+  [ "$DRY" = 1 ] || exists $CL || die "no client profile ($CL) yet; save one in the configurator first"
   fallback=1; [ "$2" = --no-fallback ] && fallback=0
   ssid=$(nmcli -e no -g 802-11-wireless.ssid connection show id $CL)
   x radio wifi on
@@ -61,7 +64,9 @@ client)
     x connection modify $AP connection.autoconnect no
     [ "$(nmcli -e no -g GENERAL.CONNECTION device show "$WIFI_IF" 2>/dev/null)" = $AP ] && x connection down $AP
   fi
-  if [ "$(nmcli -e no -g 802-11-wireless.hidden connection show id $CL)" != yes ]; then
+  if [ "$DRY" = 1 ]; then
+    echo "+ # rescan every 2 s, up to 20 s, until \"$ssid\" shows up"
+  elif [ "$(nmcli -e no -g 802-11-wireless.hidden connection show id $CL)" != yes ]; then
     echo "+ scanning for \"$ssid\""
     seen=0 i=0
     while [ $i -lt 10 ]; do
@@ -72,6 +77,7 @@ client)
     [ $seen = 1 ] && echo "found \"$ssid\" after $((i*2)) s" || echo "\"$ssid\" not seen in a scan (out of range, or 5 GHz only?); trying anyway"
   fi
   ok=0; x --wait "$WAIT" connection up $CL && ok=1
+  [ "$DRY" = 1 ] && [ $fallback = 1 ] && echo "+ # if joining fails: nmcli --wait $WAIT connection up $AP"
   # re-arm the hotspot as the boot-time fallback (or leave it off)
   if exists $AP && [ $fallback = 1 ]; then x connection modify $AP connection.autoconnect yes connection.autoconnect-priority 0; fi
   if [ $ok = 1 ]; then

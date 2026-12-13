@@ -11,7 +11,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/$N/sbin" "$T/$N/www/cgi-bin" dist
 cp install.sh LICENSE "$T/$N/"
 cp sbin/onw-* "$T/$N/sbin/"
-cp www/index.html www/diag.html www/qr.js "$T/$N/www/"
+cp www/index.html www/diag.html www/qr.js www/preview.js "$T/$N/www/"
 cp www/cgi-bin/api www/cgi-bin/diag "$T/$N/www/cgi-bin/"
 printf '%s\n' "$V" > "$T/$N/VERSION"
 cat > "$T/$N/README" <<TXT

@@ -151,6 +151,8 @@ dialog.box h2{font-size:19px;margin-bottom:8px}dialog.box p{margin:8px 0}
 @keyframes pulse{50%{opacity:.45}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
+label.chk.small{font-size:14px;min-height:40px;margin-top:10px;color:var(--mut)}label.chk.small input{width:18px;height:18px}
+
 /* ---------- phone & tablet: sticky status strip, tiles, bottom sheets ---------- */
 @media(max-width:999px){
  #status{position:sticky;top:0;z-index:8;padding:10px 12px;border-radius:0 0 14px 14px;margin:0 -14px 12px;border-width:0 0 1px}
@@ -242,12 +244,13 @@ dialog.box h2{font-size:19px;margin-bottom:8px}dialog.box p{margin:8px 0}
      </div>
      <label class="chk"><input type="checkbox" name="hidden" value="1">Hidden network</label>
      <label class="chk"><input type="checkbox" name="fallback" value="1" checked>If it can’t be joined, bring the hotspot back</label>
-     <div class="acts"><button name="go" value="1" id="join-go">Join</button><button class="ghost" name="go" value="0">Save only</button><button type="button" class="link" id="join-cancel">Cancel</button></div>
+     <div class="acts"><button name="go" value="1" id="join-go">Join</button><button class="ghost" name="go" value="0">Save only</button><button type="button" class="link pvb">Show commands</button><button type="button" class="link" id="join-cancel">Cancel</button></div>
     </form>
    </div>
   </fieldset>
   <fieldset class="grp"><legend>Mobile data</legend>
    <div class="seg"><label><input class="vh" type="radio" name="lm" value="1"><span>On</span></label><label><input class="vh" type="radio" name="lm" value="0"><span>Off</span></label></div></fieldset>
+  <label class="chk small"><input type="checkbox" class="pv-always">Show the commands before every change</label>
  </section>
 
  <nav id="areas" aria-label="Settings">
@@ -280,7 +283,7 @@ dialog.box h2{font-size:19px;margin-bottom:8px}dialog.box p{margin:8px 0}
    </div>
    <p class="hint" id="chhint" aria-live="polite"></p>
    <label class="chk"><input type="checkbox" name="hidden" value="1">Hide network name</label>
-   <div class="acts"><button name="go" value="1" id="ap-go">Apply</button><button class="ghost" name="go" value="0" id="ap-save">Save only</button><button type="button" class="ghost" id="qrbtn">Share (QR)</button></div>
+   <div class="acts"><button name="go" value="1" id="ap-go">Apply</button><button class="ghost" name="go" value="0" id="ap-save">Save only</button><button type="button" class="ghost" id="qrbtn">Share (QR)</button><button type="button" class="link pvb">Show commands</button></div>
   </form>
  </section>
 
@@ -298,13 +301,13 @@ dialog.box h2{font-size:19px;margin-bottom:8px}dialog.box p{margin:8px 0}
     <option value="wifi">Prefer Wi-Fi (saves mobile data)</option><option value="lte">Prefer mobile data</option></select></label>
    <label class="chk"><input type="checkbox" name="roam" value="1">Allow roaming</label>
    <label class="chk"><input type="checkbox" name="ipv6" value="1">IPv6</label>
-   <div class="acts"><button>Apply</button></div>
+   <div class="acts"><button>Apply</button><button type="button" class="link pvb">Show commands</button></div>
   </form>
  </section>
 
  <section class="area" id="a-tailscale" data-title="Tailscale">
   <p class="hint" id="ts-none" hidden>Tailscale isn’t installed. Over SSH with mobile data up, run <code>sudo sh install.sh tailscale</code>.</p>
-  <form data-a="ts_login" id="ts-login" hidden><p class="lead">Not logged in. A link to approve this stick will appear in the bar at the bottom.</p><div class="acts"><button>Log in to Tailscale</button></div></form>
+  <form data-a="ts_login" id="ts-login" hidden><p class="lead">Not logged in. A link to approve this stick will appear in the bar at the bottom.</p><div class="acts"><button>Log in to Tailscale</button><button type="button" class="link pvb">Show commands</button></div></form>
   <form data-a="ts" id="f-ts" hidden>
    <p class="lead">Send all of the stick’s internet traffic through another device on your tailnet.</p>
    <div style="display:flex;gap:8px;align-items:flex-end"><label style="flex:1">Exit node<input id="ts-q" type="search" enterkeyhint="search" placeholder="Filter by name, country or city" autocomplete="off"></label><button type="button" class="ghost" id="ts-suggest">Suggest</button></div>
@@ -313,7 +316,7 @@ dialog.box h2{font-size:19px;margin-bottom:8px}dialog.box p{margin:8px 0}
    <label class="chk"><input type="checkbox" name="lan" value="1">Allow LAN access while using an exit node</label>
    <label class="chk"><input type="checkbox" name="adv" value="1">Offer this stick as an exit node</label>
    <input type="hidden" name="prev_node"><input type="hidden" name="prev_lan"><input type="hidden" name="prev_adv">
-   <div class="acts"><button>Apply</button></div>
+   <div class="acts"><button>Apply</button><button type="button" class="link pvb">Show commands</button></div>
   </form>
  </section>
 
@@ -352,7 +355,7 @@ dialog.box h2{font-size:19px;margin-bottom:8px}dialog.box p{margin:8px 0}
    <input type="hidden" name="forwards"><input type="hidden" name="enabled" value="1">
    <datalist id="devlist"></datalist>
    <p class="hint">USB and Tailscale can always manage the stick. Emergency switch over SSH: <code>sudo onw-firewall off</code></p>
-   <div class="acts"><button>Apply</button></div>
+   <div class="acts"><button>Apply</button><button type="button" class="link pvb">Show commands</button></div>
   </form>
  </section>
 
@@ -370,13 +373,17 @@ dialog.box h2{font-size:19px;margin-bottom:8px}dialog.box p{margin:8px 0}
     <label class="m-static">Gateway<input name="gw" placeholder="optional" inputmode="url" autocapitalize="none"></label>
     <label class="m-static">DNS servers<input name="dns" placeholder="1.1.1.1,9.9.9.9" inputmode="url" autocapitalize="none"></label>
    </div>
-   <div class="acts"><button>Apply</button></div>
+   <div class="acts"><button>Apply</button><button type="button" class="link pvb">Show commands</button></div>
   </form>
  </section>
 
  <section class="area" id="a-system" data-title="System">
   <dl class="facts num" id="facts"></dl>
   <div class="acts"><a href="diag.html" style="display:contents"><button type="button" class="ghost">Diagnostics</button></a><button type="button" class="ghost" id="reboot">Reboot stick</button></div>
+  <div class="sub"><h3>Nothing hidden</h3>
+   <p class="hint" style="margin-top:2px">Every change is a short list of ordinary commands (mostly <code>nmcli</code>) that you can read before it runs, copy, and run yourself. Press <b>Show commands</b> next to any Apply.</p>
+   <label class="chk"><input type="checkbox" class="pv-always">Show the commands before every change</label>
+   <p class="hint"><a href="https://github.com/jduckles/openstick-network-wizard/blob/main/docs/how-it-works.md" target="_blank" rel="noopener">How the wizard works</a> · <a href="https://github.com/jduckles/openstick-network-wizard/blob/main/docs/command-templates.md" target="_blank" rel="noopener">Command templates</a> · <a href="https://github.com/jduckles/openstick-network-wizard/blob/main/docs/multiple-configurations.md" target="_blank" rel="noopener">Several configurations</a></p></div>
   <div class="sub"><h3>Last change</h3><pre id="lastlog" style="margin-top:8px">none</pre></div>
   <details class="sub"><summary style="cursor:pointer;min-height:36px"><b>Raw status</b></summary><pre id="status-raw" style="margin-top:8px">…</pre></details>
  </section>
@@ -390,6 +397,13 @@ dialog.box h2{font-size:19px;margin-bottom:8px}dialog.box p{margin:8px 0}
  <span class="vh" id="b-say" aria-live="assertive"></span>
  <details id="b-det"><summary>Show commands</summary><pre id="b-log"></pre></details></div></div>
 
+<dialog id="pv" class="box" aria-labelledby="pv-t">
+ <div class="pv-h"><h2 id="pv-t">Command preview</h2><div id="pv-what"></div></div>
+ <div class="pv-b" id="pv-b"></div>
+ <div class="pv-f"><label class="chk small" style="margin:0"><input type="checkbox" class="pv-always">Show this before every change</label>
+  <div class="acts" id="pv-a"><button id="pv-go">Apply</button><button class="ghost" id="pv-copy">Copy as script</button><button class="ghost" id="pv-dl">Download .sh</button><button class="link" id="pv-x">Close</button>
+  <a href="https://github.com/jduckles/openstick-network-wizard/blob/main/docs/how-it-works.md" target="_blank" rel="noopener" style="margin-left:auto;font-size:14px">How this works</a></div></div>
+</dialog>
 <dialog id="dlg" class="box" aria-labelledby="dlg-t"><h2 id="dlg-t"></h2><div id="dlg-b"></div><div class="acts" id="dlg-a"></div></dialog>
 <dialog id="qrdlg" class="box" aria-label="Hotspot QR code"><div id="qrsvg"></div><p style="text-align:center"><b id="qrssid"></b><br><span class="hint" id="qrpw"></span></p>
  <p class="hint" style="text-align:center">Point a phone camera at the code to join.</p><div class="acts" style="justify-content:center"><button class="ghost" onclick="qrdlg.close()">Close</button></div></dialog>
@@ -530,13 +544,14 @@ function ask(i){return new Promise(res=>{
   i.c.forEach(([l,safe,cls])=>{const b=document.createElement('button');b.textContent=l;if(cls)b.className=cls;b.onclick=()=>{v=safe;dlg.close()};a.append(b)});
   dlg.onclose=()=>res(v);dlg.showModal();a.firstChild.focus();
 })}
-async function act(p,what,cancel){
+async function act(p,what,cancel,seen){
   if(busy){bar('warn','Another change is still running. Wait for it to finish.',{x:1});cancel&&cancel();return}
+  if(pvAlways&&!seen&&!(await preview(p,what,true))){cancel&&cancel();return}
   const i=impact(p);let safe=1;
   if(i){safe=await ask(i);if(safe==null){cancel&&cancel();return}}
   p.safe=safe;busy=true;bar('','Applying: '+esc(what)+'…');
   let r;try{r=await post(p)}catch(e){r='ERR '+e.message}
-  if(r.startsWith('OK dry')){busy=false;bar('warn','Dry run: nothing changed. These are the commands it would run:',{x:1,log:r,open:1});return}
+  if(r.startsWith('OK dry')){busy=false;hideBar();needPv().then(()=>onwPv.show(onwPv.parse(r),what,false,'Dry-run mode is on (DRYRUN=1 in /etc/onw.conf), so nothing was executed. These are the commands it would have run.'));return}
   if(!r.startsWith('OK')){busy=false;bar('err',esc(r.replace(/^ERR /,'')),{x:1});cancel&&cancel();return}
   if(p.a=='wifi_client'&&p.activate)closeJoin();
   watch(what,p);
@@ -601,6 +616,18 @@ async function watch(what,p,resumed){
     await sleep(1500);
   }
   busy=false;bar('warn','Stopped watching this change. Open System to see how it ended.',{x:1});
+}
+
+// ---------- command preview: the exact commands, explained, before anything runs ----------
+let pvAlways=false;try{pvAlways=localStorage.getItem('onw-pv')=='1'}catch(_){}
+const syncPv=()=>$$('.pv-always').forEach(c=>c.checked=pvAlways);
+$$('.pv-always').forEach(c=>c.onchange=()=>{pvAlways=c.checked;try{localStorage.setItem('onw-pv',pvAlways?'1':'0')}catch(_){}syncPv()});syncPv();
+const needPv=()=>window.onwPv?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='preview.js';s.onload=ok;s.onerror=()=>no(Error('preview.js is missing (re-run install.sh)'));document.head.append(s)});
+async function preview(p,what,canApply){ // preview.js (explanations, glossary, script export) loads on first use
+  let r;try{r=await post({...p,preview:1})}catch(e){r='ERR '+e.message}
+  if(!r.startsWith('OK')){bar('err',esc(r.replace(/^ERR /,'')),{x:1});return false}
+  try{await needPv()}catch(e){bar('err',esc(e.message),{x:1});return false}
+  return onwPv.show(onwPv.parse(r),what,canApply);
 }
 
 // ---------- areas: inline pane on desktop, bottom sheet on phone; deep links ----------
@@ -687,12 +714,16 @@ document.addEventListener('input',dirty);document.addEventListener('change',e=>{
 addEventListener('beforeunload',e=>{if($('form.dirty'))e.preventDefault()});
 function ethMode(){const m=F('eth').elements.mode.value;$$('.m-static').forEach(e=>e.hidden=m!='static');$('.m-addr').hidden=m=='dhcp'}
 F('eth').elements.mode.addEventListener('change',ethMode);
-$$('form').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();
-  if(f.dataset.a=='fw'){fwdSync();if(f.dataset.bad){bar('err',esc(f.dataset.bad),{x:1});return}}
-  const p=Object.fromEntries(new FormData(f));p.a=f.dataset.a;const go=e.submitter&&e.submitter.name=='go'?e.submitter.value:null;if(go=='1')p.activate=1;
+function formReq(f,sub){ // the request a form would send, and a plain description of it
+  if(f.dataset.a=='fw'){fwdSync();if(f.dataset.bad){bar('err',esc(f.dataset.bad),{x:1});return null}}
+  const p=Object.fromEntries(new FormData(f));p.a=f.dataset.a;const go=sub&&sub.name=='go'?sub.value:null;if(go=='1')p.activate=1;
   const what={wifi_client:go=='1'?`Join “${p.ssid}”`:`Save network “${p.ssid}”`,wifi_ap:`Hotspot “${p.ssid}”`+(go=='1'?', turn on':''),lte:'Mobile data settings',eth:'USB Ethernet: '+p.mode,ts:'Tailscale settings',ts_login:'Tailscale login',fw:'Firewall: '+(MODES[p.mode]||p.mode)+(p.forwards?' · port forwards':'')+(p.dmz?' · DMZ':'')}[p.a];
-  act(p,what);
-}));
+  return{p,what};
+}
+$$('form').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();const q=formReq(f,e.submitter);if(q)act(q.p,q.what)}));
+$$('.pvb').forEach(b=>b.onclick=async()=>{const f=b.closest('form');if(!f.reportValidity())return;
+  const q=formReq(f,f.querySelector('#ap-go,#join-go')||f.querySelector('button:not([type=button])'));if(!q)return;
+  if(await preview(q.p,q.what,true))act(q.p,q.what,null,true)});
 
 // ---------- Wi-Fi helpers ----------
 const apf=F('wifi_ap').elements;apf.ch.add(new Option('Automatic',0));

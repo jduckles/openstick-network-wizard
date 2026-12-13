@@ -9,9 +9,10 @@
 #
 # GET  ?a=token|overview|sig|fw|status|get|scan|log|appsk|ts|ts_suggest
 # POST a=wifi_ap|wifi_client|wifi_mode|lte|eth|ts|fw|ts_login|reboot|confirm|undo  (+ t=<token>, safe=1)
+#      preview=1 on any change action: build the plan, print it, run nothing.
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
-WIFI_IF=wlan0 ETH_IF=usb0 RUN=/run/onw DRYRUN=0
+WIFI_IF=wlan0 ETH_IF=usb0 RUN=/run/onw DRYRUN=0 PREVIEW=0
 # Config is shell syntax, so only read it if root owns it and nobody else can write it.
 C=/etc/onw.conf
 [ -f $C ] && [ -n "$(find $C -maxdepth 0 -user root ! -perm /022 2>/dev/null)" ] && . $C
@@ -46,24 +47,63 @@ DEC=$(printf '%s' "$BODY" | awk 'BEGIN{RS="&";for(i=0;i<256;i++){H[sprintf("%02X
     else {o=o substr(v,1,p); v=substr(v,p+1)} }
   if(!bad && k ~ /^[a-z_]+$/) print k "=" o v }')
 f() { printf '%s\n' "$DEC" | sed -n "s/^$1=//p" | head -n1; }
+[ "$(f preview)" = 1 ] && PREVIEW=1
+PL=$RUN   # where the plan files go (a private temp dir for previews)
 
 # ---- plans: argv lines, no shell ------------------------------------------
 # do: the change. undo: run in reverse if it fails or isn't confirmed.
 # commit: cleanup once it's kept (e.g. delete the *.prev profile).
-emit() { fl=$1 m=$2; shift 2; { printf '%s' "$m"; for a; do printf '\t%s' "$a"; done; printf '\n'; } >> "$RUN/$fl"; }
+emit() { fl=$1 m=$2; shift 2; { printf '%s' "$m"; for a; do printf '\t%s' "$a"; done; printf '\n'; } >> "$PL/$fl"; }
 DO()     { emit do run "$@"; }
 TRY()    { emit do try "$@"; }
 UNDO()   { emit undo try "$@"; }
 COMMIT() { emit commit try "$@"; }
 plan() { # take the lock for the whole change (inherited by onw-apply), start fresh plans
-  exec 9>"$RUN/lock"; flock -n 9 || die "another change is still running"
-  : > "$RUN/do"; : > "$RUN/undo"; : > "$RUN/commit"
+  if [ "$PREVIEW" = 1 ]; then  # previews never lock and never touch a real plan
+    PL=$(mktemp -d "$RUN/pv.XXXXXX") || die "can't make a preview directory"
+    trap 'rm -rf "$PL"' EXIT
+  else
+    exec 9>"$RUN/lock"; flock -n 9 || die "another change is still running"
+  fi
+  : > "$PL/do"; : > "$PL/undo"; : > "$PL/commit"
+}
+# Shell-quote one plan line for people to read and copy. Secrets become
+# "${NAME:?}" references, so a copied script refuses to run until you set them.
+quote() {
+  out= prev=
+  for a; do
+    case $prev in
+      *.psk) m='"${WIFI_PASSWORD:?}"';; *gsm.password) m='"${APN_PASSWORD:?}"';; *gsm.pin) m='"${SIM_PIN:?}"';;
+      *) case $a in ''|*[!A-Za-z0-9._/:=@%+,-]*) m="'$(printf %s "$a" | sed "s/'/'\\\\''/g")'";; *) m=$a;; esac;;
+    esac
+    out="$out${out:+ }$m" prev=$a
+  done
+  printf '%s\n' "$out"
+}
+# Print the plan: "do|undo|commit<TAB>run|try<TAB>command" lines, plus "sub" lines
+# with the steps inside helper scripts and "file"/"nft" lines for firewall changes.
+preview() {
+  echo "what$TAB${WHAT:-Change}"
+  for p in do undo commit; do
+    [ -s "$PL/$p" ] || continue
+    if [ $p = undo ]; then tac "$PL/$p"; else cat "$PL/$p"; fi | while IFS= read -r line; do
+      m=${line%%"$TAB"*} rest=${line#*"$TAB"}
+      set -f; IFS=$TAB; set -- $rest; IFS=' 	
+'; set +f
+      echo "$p$TAB$m$TAB$(quote "$@" | sed "s|$PL/|$RUN/|g")"
+      [ $p = do ] || continue
+      case $1 in
+        onw-wifi) shift; ONW_DRY=1 onw-wifi "$@" 2>&1 | sed -n "s/^+ /sub$TAB/p";;
+        onw-fwreq)
+          grep -E '^[A-Z_]+=' "$2" | sed "s|^|file$TAB/etc/onw/firewall.conf$TAB|"
+          onw-firewall show "$2" 2>&1 | sed "s/^/nft$TAB/";;
+      esac
+    done
+  done
 }
 start() {
-  if [ "$DRYRUN" = 1 ]; then
-    hdr; echo "OK dry run, nothing executed."
-    for p in do undo commit; do echo "-- $p:"; tr '\t' ' ' < "$RUN/$p"; done; exit 0
-  fi
+  if [ "$PREVIEW" = 1 ]; then hdr; echo "OK preview"; preview; exit 0; fi
+  if [ "$DRYRUN" = 1 ]; then hdr; echo "OK dry run, nothing executed."; preview; exit 0; fi
   safe=0; [ "$(f safe)" = 1 ] && safe=1
   printf '__WHAT__ %s\n' "${WHAT:-Change}" > "$RUN/log"
   setsid onw-apply "$safe" </dev/null >>"$RUN/log" 2>&1 &
@@ -252,14 +292,14 @@ fw_set() { # firewall changes go to the root service via onw-fwreq; undo re-requ
   [ $n -le 16 ] || die "at most 16 port forwards"
   dmz=$(f dmz); [ -z "$dmz" ] || is "$dmz" "$IP" || die "DMZ device must be an IPv4 address"
   plan
-  grep -E "^($FWKEYS)=" /etc/onw/firewall.conf 2>/dev/null > "$RUN/fw.prev"
-  [ -s "$RUN/fw.prev" ] || echo "ENABLED=no" > "$RUN/fw.prev"
+  grep -E "^($FWKEYS)=" /etc/onw/firewall.conf 2>/dev/null > "$PL/fw.prev"
+  [ -s "$PL/fw.prev" ] || echo "ENABLED=no" > "$PL/fw.prev"
   { echo "MODE=$mode"; echo "FORWARDS=$fwds"; echo "FWD_FROM=$from"; echo "DMZ_HOST=$dmz"
     echo "ENABLED=$(yn enabled)"; echo "WAN_SSH=$(yn ssh)"; echo "WAN_PING=$(yn ping)"; echo "TAILSCALE_UDP=$(yn tsudp)"
-    echo "HOTSPOT_ADMIN=$(yn hadmin)"; echo "WIFI_CLIENT_IS_WAN=$(yn wcwan)"; echo "OPEN_PORTS=$ports"; } > "$RUN/fw.new"
+    echo "HOTSPOT_ADMIN=$(yn hadmin)"; echo "WIFI_CLIENT_IS_WAN=$(yn wcwan)"; echo "OPEN_PORTS=$ports"; } > "$PL/fw.new"
   WHAT="Firewall: $mode$( [ -n "$fwds" ] && echo ", $n port forward(s)")$( [ -n "$dmz" ] && echo ", DMZ $dmz")"
-  DO onw-fwreq "$RUN/fw.new"
-  UNDO onw-fwreq "$RUN/fw.prev"
+  DO onw-fwreq "$PL/fw.new"
+  UNDO onw-fwreq "$PL/fw.prev"
   start
 }
 

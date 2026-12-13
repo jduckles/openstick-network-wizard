@@ -97,7 +97,7 @@ else useradd --system --user-group --groups "$GROUP" --no-create-home --home-dir
 
 # ---- files (root-owned; the web user can read and run them, not change them) --
 install -d -m 755 "$PREFIX/www/cgi-bin"
-install -m 644 www/index.html www/diag.html www/qr.js "$PREFIX/www/"
+install -m 644 www/index.html www/diag.html www/qr.js www/preview.js "$PREFIX/www/"
 rm -f "$PREFIX/www/chart.js"
 if [ -f VERSION ]; then install -m 644 VERSION "$PREFIX/VERSION"; else git describe --tags --always 2>/dev/null > "$PREFIX/VERSION" || echo dev > "$PREFIX/VERSION"; fi
 install -m 755 www/cgi-bin/api www/cgi-bin/diag "$PREFIX/www/cgi-bin/"

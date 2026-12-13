@@ -5,7 +5,8 @@
 #   onw-firewall apply     load /etc/onw/firewall.conf (or remove the rules if ENABLED=no)
 #   onw-firewall off       remove the rules now (config unchanged): emergency switch
 #   onw-firewall status    show config, mode and the live ruleset with counters
-#   onw-firewall show      print the ruleset that apply would load
+#   onw-firewall show [FILE] print the ruleset that apply would load (for FILE:
+#                            how the web UI previews a change; needs no root)
 #   onw-firewall request   (from systemd) take a change requested by the web UI
 #
 # MODE presets: off | standard | guest | locked | custom (custom uses the
@@ -232,7 +233,7 @@ request() { # apply a change the web UI (user onw) asked for
 case $1 in
   apply)   apply;;
   off)     nft delete table inet onw 2>/dev/null; fwd_allow remove; echo "firewall rules removed (config unchanged; 'onw-firewall apply' to restore)";;
-  show)    load || exit 1; ruleset;;
+  show)    [ -n "$2" ] && CONF=$2; load || exit 1; ruleset;;
   request) request;;
   status)  load; echo "config ($CONF, mode $MODE):"; for k in $KEYS; do eval "echo \"  $k=\$$k\""; done
            echo "wifi mode: $(wifi_mode)"
