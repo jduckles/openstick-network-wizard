@@ -1,0 +1,131 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT · Copyright (c) 2026 Jonah Duckles · openstick-network-wizard
+# onw-scene — save and switch between whole network setups ("scenes").
+#
+#   onw-scene list                     saved scenes
+#   onw-scene save NAME                snapshot the current setup as NAME
+#   onw-scene show NAME                what NAME contains (passwords hidden)
+#   onw-scene diff NAME                how NAME differs from the current setup
+#   onw-scene load NAME [--try SECS]   switch to NAME; with --try, switch back
+#                                      after SECS unless you run "onw-scene keep"
+#   onw-scene keep                     keep a scene loaded with --try
+#   onw-scene delete NAME              remove a saved scene
+#
+# A scene is a folder in /etc/onw/scenes/NAME holding copies of the wizard's
+# NetworkManager profiles (onw-ap, onw-client, onw-lte, onw-eth keyfiles), the
+# firewall settings, and which Wi-Fi mode and mobile data state were active.
+# Loading puts those files back and re-activates them with the same commands
+# the wizard uses. Run as root. An example from docs/multiple-configurations.md:
+#   sudo install -m 755 examples/onw-scene /usr/local/sbin/
+set -eu
+umask 077
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+SCENES=${ONW_SCENES:-/etc/onw/scenes}
+NMDIR=${ONW_NMDIR:-/etc/NetworkManager/system-connections}
+FWCONF=${ONW_FWCONF:-/etc/onw/firewall.conf}
+KEEP=/run/onw-scene-keep
+PROFILES='onw-ap onw-client onw-lte onw-eth'
+
+say() { printf '%s\n' "$*"; }
+run() { say "+ $*"; "$@"; }
+die() { say "onw-scene: $*" >&2; exit 1; }
+name_ok() { printf '%s\n' "$1" | grep -Eqx '[A-Za-z0-9_-]{1,32}' || die "scene names are letters, digits, - and _ (max 32)"; }
+need_root() { [ "$(id -u)" = 0 ] || die "run as root (sudo onw-scene …): scenes hold Wi-Fi passwords"; }
+file_of() { # keyfile behind profile $1 (first match)
+  nmcli -t -e no -f NAME,FILENAME connection show 2>/dev/null | sed -n "s|^$1:||p" | head -n1
+}
+mask() { sed -E 's/^(psk|password|pin|wep-key[0-9]*)=.*/\1=********/'; }
+lock() { # don't run while the web UI is applying a change
+  [ -d /run/onw ] || return 0
+  exec 9>/run/onw/lock; flock -n 9 || die "the wizard is applying a change; try again in a minute"
+}
+
+save() {
+  need_root; name_ok "$1"; d=$SCENES/$1
+  install -d -m 700 "$SCENES"; rm -rf "$d.new"; install -d -m 700 "$d.new"
+  for p in $PROFILES; do
+    f=$(file_of "$p"); [ -n "$f" ] && [ -r "$f" ] || continue
+    install -m 600 "$f" "$d.new/$p.nmconnection"
+  done
+  [ -r "$FWCONF" ] && install -m 600 "$FWCONF" "$d.new/firewall.conf"
+  mode=$(onw-wifi status 2>/dev/null | sed -n 's/^mode: *//p')
+  case $mode in hotspot) mode=ap;; client|off) ;; *) mode=keep;; esac
+  if [ "$(nmcli radio wwan 2>/dev/null)" = enabled ] &&
+     nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx onw-lte; then lte=on; else lte=off; fi
+  { echo "WIFI_MODE=$mode"; echo "MOBILE_DATA=$lte"; echo "SAVED=$(date -Is)"; } > "$d.new/state"
+  rm -rf "$d"; mv "$d.new" "$d"
+  say "saved scene '$1': $(cd "$d" && ls | tr '\n' ' ')"
+}
+
+show() {
+  need_root; name_ok "$1"; d=$SCENES/$1; [ -d "$d" ] || die "no scene '$1'"
+  sed 's/^/  /' "$d/state"
+  for f in "$d"/*.nmconnection; do
+    [ -e "$f" ] || continue
+    say "${f##*/}:"
+    grep -E '^(id|type|interface-name|ssid|mode|channel|method|address1|apn|home-only|route-metric|autoconnect|autoconnect-priority|psk|password|pin)=' "$f" | mask | sed 's/^/  /'
+  done
+  [ -f "$d/firewall.conf" ] && { say "firewall.conf:"; sed 's/^/  /' "$d/firewall.conf"; }
+}
+
+diff_scene() {
+  need_root; name_ok "$1"; d=$SCENES/$1; [ -d "$d" ] || die "no scene '$1'"
+  t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; same=1
+  for f in "$d"/*.nmconnection; do
+    [ -e "$f" ] || continue
+    p=${f##*/}; p=${p%.nmconnection}; cur=$(file_of "$p")
+    mask < "$f" | grep -Ev '^(uuid|timestamp)=' > "$t/scene"
+    if [ -n "$cur" ]; then mask < "$cur" | grep -Ev '^(uuid|timestamp)=' > "$t/now"; else : > "$t/now"; fi
+    diff -u --label "now: $p" --label "scene $1: $p" "$t/now" "$t/scene" || same=0
+  done
+  if [ -f "$d/firewall.conf" ]; then diff -u --label "now: firewall.conf" --label "scene $1: firewall.conf" "$FWCONF" "$d/firewall.conf" || same=0; fi
+  [ $same = 1 ] && say "scene '$1' matches the current profiles and firewall"
+  return 0
+}
+
+load() {
+  need_root; name_ok "$1"; d=$SCENES/$1; [ -d "$d" ] || die "no scene '$1'"
+  try=${2:-}
+  if [ -n "$try" ]; then
+    printf '%s\n' "$try" | grep -Eqx '[0-9]{2,4}' || die "--try needs seconds (10-9999)"
+    [ "$1" = _before ] && die "can't --try the undo scene itself"
+    save _before >/dev/null; rm -f "$KEEP"
+  fi
+  lock
+  . "$d/state"
+  for f in "$d"/*.nmconnection; do
+    [ -e "$f" ] || continue
+    p=${f##*/}; p=${p%.nmconnection}
+    # remove every profile with this name (and any .prev left by the wizard), then load the saved file
+    while nmcli -t -f NAME connection show 2>/dev/null | grep -qx -- "$p"; do run nmcli connection delete id "$p"; done
+    nmcli -t -f NAME connection show 2>/dev/null | grep -qx -- "$p.prev" && run nmcli connection delete id "$p.prev"
+    run install -m 600 "$f" "$NMDIR/$p.nmconnection"
+    run nmcli connection load "$NMDIR/$p.nmconnection"
+  done
+  if [ -f "$d/firewall.conf" ]; then run install -m 644 "$d/firewall.conf" "$FWCONF"; run onw-firewall apply; fi
+  case $MOBILE_DATA in
+    on)  run nmcli radio wwan on; run nmcli --wait 90 connection up id onw-lte || say "mobile data didn't come up (yet)";;
+    off) nmcli connection down id onw-lte >/dev/null 2>&1 || true; run nmcli radio wwan off;;
+  esac
+  [ -f "$d/onw-eth.nmconnection" ] && { run nmcli --wait 30 connection up id onw-eth || true; }
+  exec 9>&-    # release the lock before onw-wifi, which may take a while
+  rc=0; [ "$WIFI_MODE" = keep ] || run onw-wifi "$WIFI_MODE" || rc=$?
+  if [ -n "$try" ]; then
+    say "scene '$1' is on. Run 'onw-scene keep' within $try s, or the previous setup comes back."
+    setsid sh -c "sleep $try; [ -e $KEEP ] || exec sh '$0' load _before" </dev/null >/run/onw-scene-revert.log 2>&1 &
+  else
+    say "scene '$1' loaded"
+  fi
+  return $rc
+}
+
+case ${1:-} in
+  list)   [ -d "$SCENES" ] && ls -1 "$SCENES" | grep -v '\.new$' || true;;
+  save)   save "${2:?scene name}";;
+  show)   show "${2:?scene name}";;
+  diff)   diff_scene "${2:?scene name}";;
+  load)   case ${3:-} in --try) load "${2:?scene name}" "${4:?seconds}";; "") load "${2:?scene name}";; *) die "unknown option ${3}";; esac;;
+  keep)   touch "$KEEP"; say "kept";;
+  delete) need_root; name_ok "${2:?scene name}"; [ -d "$SCENES/$2" ] || die "no scene '$2'"; rm -rf "${SCENES:?}/$2"; say "deleted '$2'";;
+  *) sed -n '3,13s/^# \{0,1\}//p' "$0"; exit 1;;
+esac

@@ -8,9 +8,10 @@ cd "$(dirname "$0")/.."
 N=openstick-network-wizard
 V=${1:-$(git describe --tags --always 2>/dev/null || echo dev)}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/$N/sbin" "$T/$N/www/cgi-bin" dist
+mkdir -p "$T/$N/sbin" "$T/$N/www/cgi-bin" "$T/$N/examples" dist
 cp install.sh LICENSE "$T/$N/"
 cp sbin/onw-* "$T/$N/sbin/"
+cp examples/onw-scene "$T/$N/examples/"
 cp www/index.html www/diag.html www/qr.js www/preview.js "$T/$N/www/"
 cp www/cgi-bin/api www/cgi-bin/diag "$T/$N/www/cgi-bin/"
 printf '%s\n' "$V" > "$T/$N/VERSION"
@@ -25,7 +26,7 @@ OpenStick Network Wizard $V: https://github.com/jduckles/openstick-network-wizar
 The installer copies everything it needs to /opt and /usr/local/sbin, so this
 folder can be deleted afterwards. Full guide: TUTORIAL.md in the repository.
 TXT
-chmod 755 "$T/$N/install.sh" "$T/$N"/sbin/* "$T/$N"/www/cgi-bin/*
+chmod 755 "$T/$N/install.sh" "$T/$N"/sbin/* "$T/$N"/www/cgi-bin/* "$T/$N/examples/onw-scene"
 chmod 644 "$T/$N/LICENSE" "$T/$N/VERSION" "$T/$N/README" "$T/$N"/www/*.html "$T/$N"/www/*.js
 find "$T/$N" -exec touch -h -d @315532800 {} +     # 1980-01-01, the zip epoch
 rm -f "dist/$N.zip" "dist/$N.tar.gz"

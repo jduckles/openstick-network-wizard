@@ -20,7 +20,7 @@ details.gl{margin-top:6px}details.gl summary{cursor:pointer;font-size:13px;color
 table.gl{border-collapse:collapse;width:100%;font-size:13px;margin-top:4px}table.gl td{border-top:1px solid var(--line2);padding:5px 8px 5px 0;vertical-align:top}
 table.gl td:first-child{font:12px ui-monospace,monospace;white-space:nowrap}table.gl td:nth-child(2){font:12px ui-monospace,monospace;overflow-wrap:anywhere;min-width:10ch;max-width:24ch}
 .pvb{font-size:14px}
-@media(max-width:619px){#pv{position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:none;max-height:94dvh;border-radius:18px 18px 0 0;border:0}#pv .pv-h,#pv .pv-b,#pv .pv-f{padding-left:14px;padding-right:14px}ol.steps{padding-left:18px}pre.cmd{font-size:11.5px;padding:8px 9px}#pv .pv-f .acts button{padding:8px 12px;min-height:42px}}
+@media(max-width:619px){table.gl tr{display:grid;grid-template-columns:auto 1fr;gap:0 10px;border-top:1px solid var(--line2);padding:6px 0}table.gl td{border:0;padding:0}table.gl td:nth-child(2){max-width:none}table.gl td:nth-child(3){grid-column:1/-1;color:var(--mut);margin-top:2px}#pv{position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:none;max-height:94dvh;border-radius:18px 18px 0 0;border:0}#pv .pv-h,#pv .pv-b,#pv .pv-f{padding-left:14px;padding-right:14px}ol.steps{padding-left:18px}pre.cmd{font-size:11.5px;padding:8px 9px}#pv .pv-f .acts button{padding:8px 12px;min-height:42px}}
 `;document.head.append(st)}
 function parsePlan(t){ // API lines: do|undo|commit<TAB>run|try<TAB>cmd · sub · file · nft
   const P={what:'',do:[],undo:[],commit:[],file:[],nft:[]};let last=null;

@@ -161,6 +161,8 @@ Every area has an address you can bookmark or share: `#hotspot`, `#mobile`, `#ta
    - **If the page loses contact:** it says whether that was expected, and where to reconnect (hotspot name, USB address, Tailscale).
    - **Opening the page from another device mid-change** shows "A change is waiting for you", so you can Keep it from there.
 
+6. **Show commands** (next to every Apply): the Command Preview lists the exact commands the change will run, explains each one and every setting, shows how it would be undone, and can copy them as a shell script. Tick *Show the commands before every change* to see it every time. More in [docs/how-it-works.md](docs/how-it-works.md) and [docs/command-templates.md](docs/command-templates.md).
+
 Accessibility:
 - The mode switches are real radio groups, so they work with a keyboard and screen reader.
 - Every field has a linked label, and scan results are buttons with spoken descriptions.
